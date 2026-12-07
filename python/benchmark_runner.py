@@ -9,7 +9,7 @@ solving latency, memory consumption, and SAT conflict rate.
 import sys
 import time
 import subprocess
-from typing import Dict, List, Any
+from differential_tester import solver_status
 
 
 BENCHMARKS = [
@@ -86,22 +86,32 @@ def run_benchmark(axiom_bin: str = ".build/debug/axiom"):
     print(f"{'Benchmark Target':<42} | {'Result':<7} | {'Latency':<9}")
     print("-" * 60)
 
+    all_passed = True
     for bench in BENCHMARKS:
         start = time.perf_counter()
-        proc = subprocess.run(
-            [axiom_bin, "-"],
-            input=bench["script"],
-            capture_output=True,
-            text=True
-        )
+        try:
+            proc = subprocess.run(
+                [axiom_bin, "-"],
+                input=bench["script"],
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+            )
+            observed = solver_status(proc) or "error"
+        except subprocess.TimeoutExpired:
+            observed = "timeout"
+        except OSError:
+            observed = "error"
         elapsed_ms = (time.perf_counter() - start) * 1000.0
-        output = proc.stdout.strip().lower()
 
-        status = "PASS" if bench["expected"] in output else "FAIL"
-        print(f"{bench['name']:<42} | {bench['expected']:<7} | {elapsed_ms:>6.2f} ms ({status})")
+        passed = observed == bench["expected"]
+        all_passed = all_passed and passed
+        status = "PASS" if passed else "FAIL"
+        print(f"{bench['name']:<42} | {observed:<7} | {elapsed_ms:>6.2f} ms ({status})")
 
     print("=" * 60)
+    return all_passed
 
 
 if __name__ == "__main__":
-    run_benchmark()
+    sys.exit(0 if run_benchmark() else 1)
