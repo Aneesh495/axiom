@@ -71,6 +71,8 @@ class DifferentialTester:
 
     def test_theory(self, theory: str, iterations: int = 15) -> bool:
         """Runs differential fuzzing across a specific theory domain."""
+        if iterations < 1:
+            raise ValueError("iterations must be positive")
         print(f"\n[*] Differential Testing Domain: {theory.upper()} ({iterations} iterations)")
         if not self.z3_bin:
             print("  [!] Z3 is required for differential testing; no comparison was performed.")
