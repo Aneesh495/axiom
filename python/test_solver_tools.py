@@ -27,6 +27,13 @@ class SolverToolsTests(unittest.TestCase):
             tester = DifferentialTester(axiom_bin="/missing/axiom")
         self.assertFalse(tester.test_theory("qf_lra", iterations=1))
 
+    def test_empty_differential_run_cannot_pass(self):
+        tester = DifferentialTester(z3_bin="fixture-z3")
+        for iterations in (0, -1):
+            with self.subTest(iterations=iterations):
+                with self.assertRaisesRegex(ValueError, "iterations must be positive"):
+                    tester.test_theory("qf_lra", iterations=iterations)
+
     def test_generated_inputs_are_removed_after_both_solvers_finish(self):
         tester = DifferentialTester(z3_bin="fixture-z3")
         paths = []
