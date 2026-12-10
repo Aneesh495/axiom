@@ -22,6 +22,12 @@ class SolverToolsTests(unittest.TestCase):
             with self.subTest(output=output, code=code):
                 self.assertIsNone(solver_status(subprocess.CompletedProcess([], code, output, "")))
 
+    def test_error_response_invalidates_otherwise_successful_status(self):
+        for output in ('(error "command unsupported")\nsat\n', 'sat\n(error "command unsupported")\n'):
+            with self.subTest(output=output):
+                self.assertIsNone(solver_status(subprocess.CompletedProcess([], 0, output, "")))
+        self.assertEqual(solver_status(subprocess.CompletedProcess([], 0, "success\nsat\n", "")), "sat")
+
     def test_absent_reference_cannot_pass_differential_testing(self):
         with patch("differential_tester.shutil.which", return_value=None):
             tester = DifferentialTester(axiom_bin="/missing/axiom")

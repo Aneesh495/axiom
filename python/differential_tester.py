@@ -20,8 +20,10 @@ def solver_status(result):
     """Read one successful SMT-LIB check-sat response, not a diagnostic substring."""
     if result.returncode != 0:
         return None
-    answers = [line.strip().lower() for line in result.stdout.splitlines()
-               if line.strip().lower() in {"sat", "unsat", "unknown"}]
+    lines = [line.strip().lower() for line in result.stdout.splitlines()]
+    if any(line.startswith(("(error ", "(error\t", "(error)")) or line == "(error" for line in lines):
+        return None
+    answers = [line for line in lines if line in {"sat", "unsat", "unknown"}]
     return answers[0] if len(answers) == 1 else None
 
 
