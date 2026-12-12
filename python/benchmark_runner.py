@@ -9,7 +9,7 @@ solving latency, memory consumption, and SAT conflict rate.
 import sys
 import time
 import subprocess
-from differential_tester import solver_status
+from differential_tester import DEFAULT_AXIOM_BIN, solver_status
 
 
 BENCHMARKS = [
@@ -79,7 +79,7 @@ BENCHMARKS = [
 ]
 
 
-def run_benchmark(axiom_bin: str = ".build/debug/axiom"):
+def run_benchmark(axiom_bin: str = DEFAULT_AXIOM_BIN):
     print("=" * 60)
     print("  Axiom Formal Verification Engine Benchmark Suite")
     print("=" * 60)
