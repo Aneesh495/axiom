@@ -16,6 +16,9 @@ from typing import Optional, Tuple
 from smtlib_generator import SMTLIBGenerator
 
 
+DEFAULT_AXIOM_BIN = str(Path(__file__).resolve().parents[1] / ".build/debug/axiom")
+
+
 def solver_status(result):
     """Read one successful SMT-LIB check-sat response, not a diagnostic substring."""
     if result.returncode != 0:
@@ -30,7 +33,7 @@ def solver_status(result):
 class DifferentialTester:
     """Orchestrates cross-solver differential testing and fuzzing."""
 
-    def __init__(self, axiom_bin: str = ".build/debug/axiom", z3_bin: Optional[str] = None):
+    def __init__(self, axiom_bin: str = DEFAULT_AXIOM_BIN, z3_bin: Optional[str] = None):
         self.axiom_bin = axiom_bin
         self.z3_bin = z3_bin or shutil.which("z3")
         self.generator = SMTLIBGenerator(seed=2026)

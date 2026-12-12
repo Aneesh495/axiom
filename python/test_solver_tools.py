@@ -5,11 +5,30 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
+from benchmark_runner import run_benchmark
 from differential_tester import DifferentialTester, solver_status
 from smtlib_generator import SMTLIBGenerator
 
 
 class SolverToolsTests(unittest.TestCase):
+    def test_default_solver_resolves_relative_to_the_checkout(self):
+        wanted = str(Path(__file__).resolve().parents[1] / ".build/debug/axiom")
+        self.assertEqual(DifferentialTester(z3_bin="local-fixture").axiom_bin, wanted)
+        results = [subprocess.CompletedProcess([], 0, status + "\n", "")
+                   for status in ("unsat", "sat", "unsat", "unsat")]
+        with patch("benchmark_runner.subprocess.run", side_effect=results) as spawn:
+            self.assertTrue(run_benchmark())
+        self.assertTrue(all(call.args[0][0] == wanted for call in spawn.call_args_list))
+
+    def test_explicit_solver_paths_are_not_rebased(self):
+        explicit = "./test-bin/axiom"
+        self.assertEqual(DifferentialTester(axiom_bin=explicit).axiom_bin, explicit)
+        results = [subprocess.CompletedProcess([], 0, status + "\n", "")
+                   for status in ("unsat", "sat", "unsat", "unsat")]
+        with patch("benchmark_runner.subprocess.run", side_effect=results) as spawn:
+            self.assertTrue(run_benchmark(explicit))
+        self.assertTrue(all(call.args[0][0] == explicit for call in spawn.call_args_list))
+
     def test_single_successful_status(self):
         for status in ("sat", "unsat", "unknown"):
             with self.subTest(status=status):
