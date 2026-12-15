@@ -1,7 +1,10 @@
 """Regression checks for generated SMT-LIB and differential result handling."""
+import contextlib
+import io
 import shutil
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -28,6 +31,16 @@ class SolverToolsTests(unittest.TestCase):
         with patch("benchmark_runner.subprocess.run", side_effect=results) as spawn:
             self.assertTrue(run_benchmark(explicit))
         self.assertTrue(all(call.args[0][0] == explicit for call in spawn.call_args_list))
+
+    def test_benchmark_reports_invalid_solver_output_without_crashing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            solver = Path(folder) / "solver"
+            solver.write_text("#!/bin/sh\nprintf '\\377'\n", encoding="utf-8")
+            solver.chmod(0o700)
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                self.assertFalse(run_benchmark(str(solver)))
+        self.assertEqual(report.getvalue().count("(FAIL)"), 4)
 
     def test_single_successful_status(self):
         for status in ("sat", "unsat", "unknown"):
