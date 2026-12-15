@@ -95,12 +95,13 @@ def run_benchmark(axiom_bin: str = DEFAULT_AXIOM_BIN):
                 input=bench["script"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 timeout=10.0,
             )
             observed = solver_status(proc) or "error"
         except subprocess.TimeoutExpired:
             observed = "timeout"
-        except OSError:
+        except (OSError, UnicodeError):
             observed = "error"
         elapsed_ms = (time.perf_counter() - start) * 1000.0
 
