@@ -102,6 +102,25 @@ class SolverToolsTests(unittest.TestCase):
                 tester.test_theory("qf_lra", iterations=1)
         self.assertTrue(all(not path.exists() and not path.parent.exists() for path in paths))
 
+    def test_generated_linear_terms_use_standard_unary_negation(self):
+        for method, suffix in (("generate_qf_lia", ""), ("generate_qf_lra", r"\.0")):
+            with self.subTest(method=method):
+                output = getattr(SMTLIBGenerator(seed=2026), method)(num_constraints=30)
+                self.assertNotRegex(output, r"(?<![\w])-[0-9]+")
+                self.assertRegex(output, r"\(\* \(- [0-9]+" + suffix + r"\)")
+                self.assertRegex(output, r" \(- [0-9]+" + suffix + r"\)\)\)")
+
+    @unittest.skipUnless(shutil.which("z3"), "Z3 executable is required")
+    def test_generated_linear_outputs_are_accepted_by_z3(self):
+        for seed in (0, 17, 2026):
+            for method in ("generate_qf_lia", "generate_qf_lra"):
+                with self.subTest(seed=seed, method=method):
+                    source = getattr(SMTLIBGenerator(seed=seed), method)()
+                    result = subprocess.run([shutil.which("z3"), "-in"], input=source,
+                                            text=True, capture_output=True, timeout=10)
+                    self.assertIn(solver_status(result), {"sat", "unsat"},
+                                  result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which("z3"), "Z3 executable is required")
     def test_generated_bitvector_widths_are_accepted_by_z3(self):
         for width in range(1, 34):
