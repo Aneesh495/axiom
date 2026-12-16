@@ -11,6 +11,12 @@ import random
 from typing import List, Tuple
 
 
+def arithmetic_literal(value: int, *, real: bool = False) -> str:
+    """Render an SMT-LIB numeral/decimal, with negation as a term."""
+    magnitude = f"{abs(value)}.0" if real else str(abs(value))
+    return f"(- {magnitude})" if value < 0 else magnitude
+
+
 class SMTLIBGenerator:
     """Generates synthetic SMT-LIB 2.6 benchmarks for differential fuzzing."""
 
@@ -39,13 +45,13 @@ class SMTLIBGenerator:
             for c, v in zip(coeffs, selected_vars):
                 if c == 0:
                     continue
-                terms.append(f"(* {c}.0 {v})")
+                terms.append(f"(* {arithmetic_literal(c, real=True)} {v})")
 
             if not terms:
                 continue
 
             lhs = f"(+ {' '.join(terms)})" if len(terms) > 1 else terms[0]
-            lines.append(f"(assert ({op} {lhs} {rhs}.0))")
+            lines.append(f"(assert ({op} {lhs} {arithmetic_literal(rhs, real=True)}))")
 
         lines.append("(check-sat)")
         lines.append("(exit)")
@@ -73,13 +79,13 @@ class SMTLIBGenerator:
             for c, v in zip(coeffs, selected_vars):
                 if c == 0:
                     continue
-                terms.append(f"(* {c} {v})")
+                terms.append(f"(* {arithmetic_literal(c)} {v})")
 
             if not terms:
                 continue
 
             lhs = f"(+ {' '.join(terms)})" if len(terms) > 1 else terms[0]
-            lines.append(f"(assert ({op} {lhs} {rhs}))")
+            lines.append(f"(assert ({op} {lhs} {arithmetic_literal(rhs)}))")
 
         lines.append("(check-sat)")
         lines.append("(exit)")
