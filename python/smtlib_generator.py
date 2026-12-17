@@ -25,6 +25,8 @@ class SMTLIBGenerator:
 
     def generate_qf_lra(self, num_vars: int = 5, num_constraints: int = 8) -> str:
         """Generates random QF_LRA linear real arithmetic problem instances."""
+        if num_vars < 1:
+            raise ValueError("num_vars must be positive")
         vars = [f"x_{i}" for i in range(num_vars)]
         lines = [
             "(set-logic QF_LRA)",
@@ -35,7 +37,7 @@ class SMTLIBGenerator:
             lines.append(f"(declare-const {v} Real)")
 
         for _ in range(num_constraints):
-            k = self.rng.randint(2, min(4, num_vars))
+            k = self.rng.randint(min(2, num_vars), min(4, num_vars))
             selected_vars = self.rng.sample(vars, k)
             coeffs = [self.rng.randint(-10, 10) for _ in range(k)]
             rhs = self.rng.randint(-50, 50)
@@ -59,6 +61,8 @@ class SMTLIBGenerator:
 
     def generate_qf_lia(self, num_vars: int = 5, num_constraints: int = 8) -> str:
         """Generates random QF_LIA linear integer arithmetic problem instances."""
+        if num_vars < 1:
+            raise ValueError("num_vars must be positive")
         vars = [f"n_{i}" for i in range(num_vars)]
         lines = [
             "(set-logic QF_LIA)",
@@ -69,7 +73,7 @@ class SMTLIBGenerator:
             lines.append(f"(declare-const {v} Int)")
 
         for _ in range(num_constraints):
-            k = self.rng.randint(2, min(4, num_vars))
+            k = self.rng.randint(min(2, num_vars), min(4, num_vars))
             selected_vars = self.rng.sample(vars, k)
             coeffs = [self.rng.randint(-8, 8) for _ in range(k)]
             rhs = self.rng.randint(-30, 30)
