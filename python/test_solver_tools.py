@@ -110,6 +110,18 @@ class SolverToolsTests(unittest.TestCase):
                 self.assertRegex(output, r"\(\* \(- [0-9]+" + suffix + r"\)")
                 self.assertRegex(output, r" \(- [0-9]+" + suffix + r"\)\)\)")
 
+    def test_single_variable_linear_problems_can_be_generated(self):
+        for method, sort in (("generate_qf_lia", "Int"), ("generate_qf_lra", "Real")):
+            with self.subTest(method=method):
+                generate = getattr(SMTLIBGenerator(seed=17), method)
+                source = generate(num_vars=1, num_constraints=6)
+                self.assertEqual(source.count("(declare-const "), 1)
+                self.assertIn(f" {sort})", source)
+                self.assertIn("(assert ", source)
+                self.assertIn("(check-sat)", source)
+                with self.assertRaisesRegex(ValueError, "num_vars must be positive"):
+                    generate(num_vars=0)
+
     @unittest.skipUnless(shutil.which("z3"), "Z3 executable is required")
     def test_generated_linear_outputs_are_accepted_by_z3(self):
         for seed in (0, 17, 2026):
