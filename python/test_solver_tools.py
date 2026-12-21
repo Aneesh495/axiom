@@ -14,6 +14,27 @@ from smtlib_generator import SMTLIBGenerator
 
 
 class SolverToolsTests(unittest.TestCase):
+    def test_differential_cli_uses_requested_iterations_and_seed(self):
+        from differential_tester import main
+
+        with patch("differential_tester.DifferentialTester") as factory, \
+                contextlib.redirect_stdout(io.StringIO()):
+            factory.return_value.test_theory.return_value = True
+            self.assertEqual(main(["--iterations", "3", "--seed", "42"]), 0)
+        factory.assert_called_once_with(seed=42)
+        cases = factory.return_value.test_theory.call_args_list
+        self.assertEqual([call.args[0] for call in cases], ["qf_lra", "qf_lia", "qf_bv", "euf"])
+        self.assertTrue(all(call.kwargs["iterations"] == 3 for call in cases))
+
+    def test_differential_cli_rejects_empty_runs_before_starting_solvers(self):
+        from differential_tester import main
+
+        with patch("differential_tester.DifferentialTester") as factory, \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            main(["--iterations", "0"])
+        self.assertEqual(error.exception.code, 2)
+        factory.assert_not_called()
+
     def test_default_solver_resolves_relative_to_the_checkout(self):
         wanted = str(Path(__file__).resolve().parents[1] / ".build/debug/axiom")
         self.assertEqual(DifferentialTester(z3_bin="local-fixture").axiom_bin, wanted)
