@@ -6,6 +6,7 @@ Automated differential testing harness validating Axiom solver correctness,
 soundness, and model consistency against the SMT-LIB 2.6 standard and Z3.
 """
 
+import argparse
 import sys
 import subprocess
 import shutil
@@ -33,10 +34,10 @@ def solver_status(result):
 class DifferentialTester:
     """Orchestrates cross-solver differential testing and fuzzing."""
 
-    def __init__(self, axiom_bin: str = DEFAULT_AXIOM_BIN, z3_bin: Optional[str] = None):
+    def __init__(self, axiom_bin: str = DEFAULT_AXIOM_BIN, z3_bin: Optional[str] = None, *, seed: int = 2026):
         self.axiom_bin = axiom_bin
         self.z3_bin = z3_bin or shutil.which("z3")
-        self.generator = SMTLIBGenerator(seed=2026)
+        self.generator = SMTLIBGenerator(seed=seed)
 
     def run_axiom(self, script_path: str) -> Tuple[Optional[str], float]:
         """Executes Axiom solver on an SMT-LIB script."""
@@ -117,22 +118,28 @@ class DifferentialTester:
         return all_passed
 
 
-def main():
-    tester = DifferentialTester()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Compare Axiom and Z3 for reproducible fixtures.")
+    parser.add_argument("--iterations", type=int, default=5, help="cases per theory (default: 5)")
+    parser.add_argument("--seed", type=int, default=2026, help="fixture seed (default: 2026)")
+    args = parser.parse_args(argv)
+    if args.iterations < 1:
+        parser.error("--iterations must be positive")
+    tester = DifferentialTester(seed=args.seed)
     theories = ["qf_lra", "qf_lia", "qf_bv", "euf"]
     success = True
     for t in theories:
-        passed = tester.test_theory(t, iterations=5)
+        passed = tester.test_theory(t, iterations=args.iterations)
         if not passed:
             success = False
 
     if success:
         print("\n[SUCCESS] Differential testing passed with zero discrepancies across all theories.")
-        sys.exit(0)
+        return 0
     else:
         print("\n[FAILURE] Differential discrepancies detected.")
-        sys.exit(1)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
