@@ -154,6 +154,27 @@ class SolverToolsTests(unittest.TestCase):
                     self.assertIn(solver_status(result), {"sat", "unsat"},
                                   result.stdout + result.stderr)
 
+    def test_bitvector_dimensions_are_validated_before_rng_use(self):
+        generator = SMTLIBGenerator(seed=19)
+        before = generator.rng.getstate()
+        for kwargs in ({"bitwidth": 0}, {"bitwidth": True}, {"bitwidth": 2.5},
+                       {"num_vars": 0}, {"num_vars": True}, {"num_ops": -1},
+                       {"num_ops": 0.5}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaisesRegex(ValueError, "bitwidth|num_vars|num_ops"):
+                    generator.generate_qf_bv(**kwargs)
+                self.assertEqual(generator.rng.getstate(), before)
+
+    def test_bitvector_generation_supports_one_variable_and_zero_operations(self):
+        generator = SMTLIBGenerator(seed=7)
+        source = generator.generate_qf_bv(bitwidth=1, num_vars=1, num_ops=4)
+        self.assertEqual(source.count("(declare-const "), 1)
+        self.assertEqual(source.count("(assert "), 4)
+        self.assertIn("bv_0 bv_0", source)
+        empty = generator.generate_qf_bv(bitwidth=1, num_vars=1, num_ops=0)
+        self.assertNotIn("(assert ", empty)
+        self.assertIn("(check-sat)", empty)
+
     @unittest.skipUnless(shutil.which("z3"), "Z3 executable is required")
     def test_generated_bitvector_widths_are_accepted_by_z3(self):
         for width in range(1, 34):
