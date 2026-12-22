@@ -97,6 +97,11 @@ class SMTLIBGenerator:
 
     def generate_qf_bv(self, bitwidth: int = 8, num_vars: int = 4, num_ops: int = 6) -> str:
         """Generates random QF_BV bit-vector problem instances with modular algebra."""
+        for name, value, minimum in (("bitwidth", bitwidth, 1),
+                                     ("num_vars", num_vars, 1),
+                                     ("num_ops", num_ops, 0)):
+            if type(value) is not int or value < minimum:
+                raise ValueError(f"{name} must be an integer >= {minimum}")
         vars = [f"bv_{i}" for i in range(num_vars)]
         lines = [
             "(set-logic QF_BV)",
@@ -107,7 +112,7 @@ class SMTLIBGenerator:
             lines.append(f"(declare-const {v} (_ BitVec {bitwidth}))")
 
         for _ in range(num_ops):
-            v1, v2 = self.rng.sample(vars, 2)
+            v1, v2 = self.rng.sample(vars, 2) if num_vars > 1 else (vars[0], vars[0])
             op = self.rng.choice(["bvadd", "bvsub", "bvand", "bvor", "bvxor"])
             comp = self.rng.choice(["=", "bvult", "bvule", "bvslt", "bvsle"])
             const_val = self.rng.randint(0, (1 << bitwidth) - 1)
