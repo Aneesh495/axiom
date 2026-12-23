@@ -24,11 +24,11 @@ def solver_status(result):
     """Read one successful SMT-LIB check-sat response, not a diagnostic substring."""
     if result.returncode != 0:
         return None
-    lines = [line.strip().lower() for line in result.stdout.splitlines()]
-    if any(line.startswith(("(error ", "(error\t", "(error)")) or line == "(error" for line in lines):
-        return None
-    answers = [line for line in lines if line in {"sat", "unsat", "unknown"}]
-    return answers[0] if len(answers) == 1 else None
+    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    answers = [line for line in lines if line != "success"]
+    # This harness submits exactly one check-sat and requests no model/stats.
+    # Extra diagnostic or malformed output cannot establish a solver decision.
+    return answers[0] if len(answers) == 1 and answers[0] in {"sat", "unsat", "unknown"} else None
 
 
 class DifferentialTester:
