@@ -75,6 +75,14 @@ class SolverToolsTests(unittest.TestCase):
             with self.subTest(output=output, code=code):
                 self.assertIsNone(solver_status(subprocess.CompletedProcess([], code, output, "")))
 
+    def test_non_protocol_output_cannot_be_counted_as_a_decision(self):
+        for output in ("SAT\n", "sat\nnot a valid response\n",
+                       "sat\n(error\n\"bad\")\n",
+                       "solver crashed\nunsat\n"):
+            with self.subTest(output=output):
+                self.assertIsNone(solver_status(subprocess.CompletedProcess([], 0, output, "")))
+        self.assertEqual(solver_status(subprocess.CompletedProcess([], 0, "\n success \n sat \n", "")), "sat")
+
     def test_error_response_invalidates_otherwise_successful_status(self):
         for output in ('(error "command unsupported")\nsat\n', 'sat\n(error "command unsupported")\n'):
             with self.subTest(output=output):
