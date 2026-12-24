@@ -25,8 +25,10 @@ class SMTLIBGenerator:
 
     def generate_qf_lra(self, num_vars: int = 5, num_constraints: int = 8) -> str:
         """Generates random QF_LRA linear real arithmetic problem instances."""
-        if num_vars < 1:
-            raise ValueError("num_vars must be positive")
+        if type(num_vars) is not int or num_vars < 1:
+            raise ValueError("num_vars must be positive integer")
+        if type(num_constraints) is not int or num_constraints < 0:
+            raise ValueError("num_constraints must be a nonnegative integer")
         vars = [f"x_{i}" for i in range(num_vars)]
         lines = [
             "(set-logic QF_LRA)",
@@ -61,8 +63,10 @@ class SMTLIBGenerator:
 
     def generate_qf_lia(self, num_vars: int = 5, num_constraints: int = 8) -> str:
         """Generates random QF_LIA linear integer arithmetic problem instances."""
-        if num_vars < 1:
-            raise ValueError("num_vars must be positive")
+        if type(num_vars) is not int or num_vars < 1:
+            raise ValueError("num_vars must be positive integer")
+        if type(num_constraints) is not int or num_constraints < 0:
+            raise ValueError("num_constraints must be a nonnegative integer")
         vars = [f"n_{i}" for i in range(num_vars)]
         lines = [
             "(set-logic QF_LIA)",
@@ -127,6 +131,11 @@ class SMTLIBGenerator:
 
     def generate_euf(self, num_funcs: int = 3, num_constants: int = 5, num_equalities: int = 7) -> str:
         """Generates random EUF uninterpreted function problem instances."""
+        for name, value, minimum in (("num_funcs", num_funcs, 1),
+                                     ("num_constants", num_constants, 1),
+                                     ("num_equalities", num_equalities, 0)):
+            if type(value) is not int or value < minimum:
+                raise ValueError(f"{name} must be an integer >= {minimum}")
         consts = [f"c_{i}" for i in range(num_constants)]
         funcs = [f"f_{i}" for i in range(num_funcs)]
         lines = [

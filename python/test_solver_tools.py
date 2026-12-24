@@ -162,6 +162,26 @@ class SolverToolsTests(unittest.TestCase):
                     self.assertIn(solver_status(result), {"sat", "unsat"},
                                   result.stdout + result.stderr)
 
+    def test_other_generator_dimensions_are_validated_before_rng_use(self):
+        generator = SMTLIBGenerator(seed=19)
+        before = generator.rng.getstate()
+        for method in (generator.generate_qf_lia, generator.generate_qf_lra):
+            for field, value in (("num_vars", True), ("num_vars", 2.5),
+                                 ("num_constraints", -1), ("num_constraints", True)):
+                with self.subTest(method=method.__name__, field=field, value=value):
+                    with self.assertRaisesRegex(ValueError, field):
+                        method(**{field: value})
+                    self.assertEqual(generator.rng.getstate(), before)
+            self.assertNotIn("(assert ", method(num_vars=1, num_constraints=0))
+        for field, value in (("num_funcs", 0), ("num_funcs", True),
+                             ("num_constants", 0), ("num_constants", 1.5),
+                             ("num_equalities", -1), ("num_equalities", True)):
+            with self.subTest(field=field, value=value):
+                with self.assertRaisesRegex(ValueError, field):
+                    generator.generate_euf(**{field: value})
+                self.assertEqual(generator.rng.getstate(), before)
+        self.assertNotIn("(assert ", generator.generate_euf(num_funcs=1, num_constants=1, num_equalities=0))
+
     def test_bitvector_dimensions_are_validated_before_rng_use(self):
         generator = SMTLIBGenerator(seed=19)
         before = generator.rng.getstate()
