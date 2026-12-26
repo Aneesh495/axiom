@@ -1532,6 +1532,30 @@ runner.suite("Canonical detached rational projection envelopes") {
     }
 }
 
+runner.suite("Bounded exact polyhedral projection growth") {
+    runner.test("48-row synthetic projection has exact 576-pair bound") {
+        var input: [RationalHalfspace] = []
+        for i in 1...24 {
+            input.append(RationalHalfspace([Rational(i),0,1], Rational(i+100)))
+            input.append(RationalHalfspace([0,Rational(i),-1], Rational(i+100)))
+        }
+        guard case .projected(let proof) = PolyhedronStudy.project(input, dimension: 3, retained: 2,
+                                                                  workLimit: 576, rowLimit: 576) else {
+            runner.expectTrue(false, "Expected exact pair-budget boundary")
+            return
+        }
+        runner.expectEqual(proof.generatedRows, 576)
+        runner.expectTrue(PolyhedronStudy.verifyProjection(input, certificate: proof))
+        runner.expectTrue(PolyhedronStudy.verifyModel(proof.projected, dimension: 2, model: [0,0]))
+        runner.expectTrue(PolyhedronStudy.verifyModel(proof.projected, dimension: 2, model: [1,1]))
+        runner.expectTrue(!PolyhedronStudy.verifyModel(proof.projected, dimension: 2, model: [1000,1000]))
+        runner.expectEqual(PolyhedronStudy.project(input, dimension: 3, retained: 2,
+                                                    workLimit: 575, rowLimit: 576), .unknown)
+        runner.expectEqual(PolyhedronStudy.project(input, dimension: 3, retained: 2,
+                                                    workLimit: 576, rowLimit: 575), .unknown)
+    }
+}
+
 RegressionTestSuite.run(on: runner)
 
 runner.reportAndExit()

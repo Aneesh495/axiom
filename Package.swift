@@ -8,6 +8,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "axiom", targets: ["AxiomCLI"]),
+        .executable(name: "axiom-polyhedron", targets: ["AxiomPolyhedronCLI"]),
         .library(name: "AxiomCore", targets: ["AxiomCore"]),
         .library(name: "AxiomAST", targets: ["AxiomAST"]),
         .library(name: "AxiomSAT", targets: ["AxiomSAT"]),
@@ -77,6 +78,7 @@ let package = Package(
             ],
             path: "Sources/AxiomCLI"
         ),
+        .executableTarget(name: "AxiomPolyhedronCLI", dependencies: ["AxiomCore"], path: "Sources/AxiomPolyhedronCLI"),
         .executableTarget(
             name: "AxiomTestRunner",
             dependencies: [
