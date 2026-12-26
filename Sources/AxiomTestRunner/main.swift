@@ -1356,6 +1356,79 @@ runner.suite("AxiomVerify Program Verification & Model Checking") {
     }
 }
 
+runner.suite("Standalone exact rational polyhedral mathematics") {
+    runner.test("Two one-dimensional halfspaces match all 625 independent interval controls") {
+        for a in -2...2 {
+            for b in -2...2 {
+                for c in -2...2 {
+                    for d in -2...2 {
+                        let rows = [RationalHalfspace([Rational(a)], Rational(b)),
+                                    RationalHalfspace([Rational(c)], Rational(d))]
+                        var lower: Rational? = nil
+                        var upper: Rational? = nil
+                        var impossible = false
+                        for (coefficient, bound) in [(a,b),(c,d)] {
+                            if coefficient == 0 {
+                                if bound < 0 { impossible = true }
+                            } else {
+                                let x = Rational(bound) / Rational(coefficient)
+                                if coefficient < 0 { lower = lower.map { max($0,x) } ?? x }
+                                else { upper = upper.map { min($0,x) } ?? x }
+                            }
+                        }
+                        if let lower, let upper, lower > upper { impossible = true }
+                        let report = PolyhedronStudy.solve(rows, dimension: 1)
+                        switch report.outcome {
+                        case .feasible(let model):
+                            runner.expectTrue(!impossible && PolyhedronStudy.verifyModel(rows, dimension: 1, model: model))
+                        case .infeasible(let weights):
+                            runner.expectTrue(impossible && PolyhedronStudy.verifyContradiction(rows, dimension: 1, weights: weights))
+                        default: runner.expectTrue(false, "Unexpected unknown or invalid mathematical result")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    runner.test("Box plus one halfspace agrees with independent corner minimum oracle") {
+        let box = [RationalHalfspace([-1,0],0), RationalHalfspace([1,0],2),
+                   RationalHalfspace([0,-1],0), RationalHalfspace([0,1],2)]
+        for a in -2...2 {
+            for b in -2...2 {
+                for c in -4...4 {
+                    let rows = box + [RationalHalfspace([Rational(a), Rational(b)], Rational(c))]
+                    let best = min(0, 2*a) + min(0, 2*b)
+                    switch PolyhedronStudy.solve(rows, dimension: 2).outcome {
+                    case .feasible(let model):
+                        runner.expectTrue(best <= c && PolyhedronStudy.verifyModel(rows, dimension: 2, model: model))
+                    case .infeasible(let weights):
+                        runner.expectTrue(best > c && PolyhedronStudy.verifyContradiction(rows, dimension: 2, weights: weights))
+                    default: runner.expectTrue(false, "Expected exact box/cut answer")
+                    }
+                }
+            }
+        }
+    }
+
+    runner.test("Exact fractional lift, contradictory certificate and explicit unknown") {
+        let rows = [RationalHalfspace([3,0],1), RationalHalfspace([-3,0],-1),
+                    RationalHalfspace([1,1],1), RationalHalfspace([-1,-1],-1)]
+        if case .feasible(let model) = PolyhedronStudy.solve(rows, dimension: 2).outcome {
+            runner.expectEqual(model, [Rational(1,3), Rational(2,3)])
+        } else { runner.expectTrue(false, "Expected unique rational point") }
+        let contradiction = [RationalHalfspace([1,1],1), RationalHalfspace([-1,-1],-3)]
+        if case .infeasible(let weights) = PolyhedronStudy.solve(contradiction, dimension: 2).outcome {
+            runner.expectTrue(PolyhedronStudy.verifyContradiction(contradiction, dimension: 2, weights: weights))
+            runner.expectTrue(!PolyhedronStudy.verifyContradiction(contradiction, dimension: 2, weights: [0,0]))
+            runner.expectTrue(!PolyhedronStudy.verifyContradiction(contradiction, dimension: 2, weights: [-1,-1]))
+        } else { runner.expectTrue(false, "Expected contradiction witness") }
+        runner.expectEqual(PolyhedronStudy.solve(rows, dimension: 2, workLimit: 0).outcome, .unknown)
+        runner.expectEqual(PolyhedronStudy.solve([], dimension: 0).outcome, .feasible([]))
+        runner.expectEqual(PolyhedronStudy.solve([RationalHalfspace([1],0)], dimension: 2).outcome, .invalid)
+    }
+}
+
 RegressionTestSuite.run(on: runner)
 
 runner.reportAndExit()
