@@ -1437,7 +1437,7 @@ runner.suite("Detached exact rational projection certificates") {
         if case .projected(let proof) = PolyhedronStudy.project(rows, dimension: 2, retained: 1) {
             runner.expectTrue(PolyhedronStudy.verifyProjection(rows, certificate: proof))
             for i in -8...16 {
-                let x = Rational(i,4)
+                let x = Rational(i) / Rational(4)
                 let lower = max(Rational.zero, x - Rational.one)
                 let upper = min(Rational(2), Rational(2)-x)
                 let oracle = x >= .zero && x <= Rational(2) && lower <= upper
@@ -1472,7 +1472,7 @@ runner.suite("Detached exact rational projection certificates") {
                     case .projected(let proof):
                         runner.expectTrue(PolyhedronStudy.verifyProjection(rows, certificate: proof))
                         for i in 0...8 {
-                            let x = Rational(i,4)
+                            let x = Rational(i) / Rational(4)
                             let minCut = Rational(a)*x + Rational(min(0,2*b))
                             runner.expectEqual(PolyhedronStudy.verifyModel(proof.projected, dimension: 1, model: [x]), minCut <= Rational(c))
                         }
