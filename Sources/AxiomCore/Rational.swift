@@ -131,6 +131,14 @@ public struct Rational: Comparable, Hashable, CustomStringConvertible, Expressib
                 wholePart.removeFirst()
             }
 
+            // Only an optional leading sign, one dot, and ASCII digits are
+            // meaningful. BigInt independently accepts signs and trims spaces.
+            let isDigits: (String) -> Bool = { part in
+                part.unicodeScalars.allSatisfy { (48...57).contains(Int($0.value)) }
+            }
+            guard (!wholePart.isEmpty || !fracStr.isEmpty),
+                  isDigits(wholePart), isDigits(fracStr) else { return nil }
+
             guard let wholeBig = BigInt(wholePart.isEmpty ? "0" : wholePart),
                   let fracBig = BigInt(fracStr.isEmpty ? "0" : fracStr) else {
                 return nil

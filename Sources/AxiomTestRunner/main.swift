@@ -102,6 +102,16 @@ runner.suite("Rational Exact Fractions") {
         runner.expectEqual(neg.ceil, BigInt(-2))
     }
 
+    runner.test("Decimal grammar rejects embedded signs and whitespace") {
+        for malformed in [".", "-.", "+.", "1.-2", "1.+2", "1. 2", "1 .2"] {
+            runner.expectTrue(Rational(malformed) == nil)
+        }
+        runner.expectEqual(Rational(".5")!, Rational(1, 2))
+        runner.expectEqual(Rational("-0.05")!, Rational(-1, 20))
+        runner.expectEqual(Rational("1.")!, Rational(1))
+        runner.expectEqual(Rational(" +1.25 ")!, Rational(5, 4))
+    }
+
     runner.test("Decimal and string conversions") {
         let r1 = Rational("0.75")!
         runner.expectEqual(r1, Rational(3, 4))
