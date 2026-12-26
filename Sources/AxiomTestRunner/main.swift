@@ -1429,6 +1429,63 @@ runner.suite("Standalone exact rational polyhedral mathematics") {
     }
 }
 
+runner.suite("Detached exact rational projection certificates") {
+    runner.test("Projection matches a separate bounded-variable interval oracle") {
+        let rows = [RationalHalfspace([-1,0],0), RationalHalfspace([1,0],2),
+                    RationalHalfspace([0,-1],0), RationalHalfspace([0,1],2),
+                    RationalHalfspace([1,1],2), RationalHalfspace([1,-1],1)]
+        if case .projected(let proof) = PolyhedronStudy.project(rows, dimension: 2, retained: 1) {
+            runner.expectTrue(PolyhedronStudy.verifyProjection(rows, certificate: proof))
+            for i in -8...16 {
+                let x = Rational(i) / Rational(4)
+                let lower = max(Rational.zero, x - Rational.one)
+                let upper = min(Rational(2), Rational(2)-x)
+                let oracle = x >= .zero && x <= Rational(2) && lower <= upper
+                runner.expectEqual(PolyhedronStudy.verifyModel(proof.projected, dimension: 1, model: [x]), oracle)
+            }
+            var stages = proof.stages
+            stages[0].removeLast()
+            let omitted = PolyhedralProjectionCertificate(dimension: 2, retained: 1, stages: stages,
+                                                         generatedRows: proof.generatedRows)
+            runner.expectTrue(!PolyhedronStudy.verifyProjection(rows, certificate: omitted))
+            stages = proof.stages
+            let first = stages[0][0]
+            stages[0][0] = PolyhedralProjectionRow(halfspace: first.halfspace,
+                                                 weights: Array(repeating: .zero, count: rows.count))
+            runner.expectTrue(!PolyhedronStudy.verifyProjection(rows, certificate:
+                PolyhedralProjectionCertificate(dimension: 2, retained: 1, stages: stages,
+                                                generatedRows: proof.generatedRows)))
+            runner.expectTrue(!PolyhedronStudy.verifyProjection(rows, certificate:
+                PolyhedralProjectionCertificate(dimension: 2, retained: 1, stages: proof.stages,
+                                                generatedRows: proof.generatedRows + 1)))
+        } else { runner.expectTrue(false, "Expected complete mathematical projection") }
+    }
+
+    runner.test("All small boxed cuts have independently replayable projection stages") {
+        let box = [RationalHalfspace([-1,0],0), RationalHalfspace([1,0],2),
+                   RationalHalfspace([0,-1],0), RationalHalfspace([0,1],2)]
+        for a in -2...2 {
+            for b in -2...2 {
+                for c in -2...2 {
+                    let rows = box + [RationalHalfspace([Rational(a),Rational(b)],Rational(c))]
+                    switch PolyhedronStudy.project(rows, dimension: 2, retained: 1) {
+                    case .projected(let proof):
+                        runner.expectTrue(PolyhedronStudy.verifyProjection(rows, certificate: proof))
+                        for i in 0...8 {
+                            let x = Rational(i) / Rational(4)
+                            let minCut = Rational(a)*x + Rational(min(0,2*b))
+                            runner.expectEqual(PolyhedronStudy.verifyModel(proof.projected, dimension: 1, model: [x]), minCut <= Rational(c))
+                        }
+                    case .infeasible(let weights):
+                        runner.expectTrue(PolyhedronStudy.verifyContradiction(rows, dimension: 2, weights: weights))
+                    default: runner.expectTrue(false, "Unexpected bounded projection result")
+                    }
+                }
+            }
+        }
+    }
+}
+
 RegressionTestSuite.run(on: runner)
 
 runner.reportAndExit()
