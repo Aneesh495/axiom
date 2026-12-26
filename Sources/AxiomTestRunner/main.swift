@@ -1486,6 +1486,52 @@ runner.suite("Detached exact rational projection certificates") {
     }
 }
 
+runner.suite("Canonical detached rational projection envelopes") {
+    runner.test("Canonical exact detached envelopes replay every bounded boxed cut") {
+        let box = [RationalHalfspace([-1,0],0), RationalHalfspace([1,0],2),
+                   RationalHalfspace([0,-1],0), RationalHalfspace([0,1],2)]
+        for a in -2...2 {
+            for b in -2...2 {
+                for c in -2...2 {
+                    let rows = box + [RationalHalfspace([Rational(a),Rational(b)],Rational(c))]
+                    if case .projected(let proof) = PolyhedronStudy.project(rows, dimension: 2, retained: 1) {
+                        guard let encoded = PolyhedronEnvelope.encode(rows, certificate: proof),
+                              let replay = PolyhedronEnvelope.replay(encoded) else {
+                            runner.expectTrue(false, "Expected verified canonical detached envelope")
+                            continue
+                        }
+                        runner.expectEqual(replay.rows, rows)
+                        runner.expectEqual(replay.certificate, proof)
+                        runner.expectEqual(PolyhedronEnvelope.encode(replay.rows, certificate: replay.certificate), encoded)
+                    }
+                }
+            }
+        }
+    }
+
+    runner.test("Altered and noncanonical detached projection claims are rejected") {
+        let rows = [RationalHalfspace([1,1],2), RationalHalfspace([0,-1],0)]
+        guard case .projected(let proof) = PolyhedronStudy.project(rows, dimension: 2, retained: 1),
+              let encoded = PolyhedronEnvelope.encode(rows, certificate: proof) else {
+            runner.expectTrue(false, "Expected canonical detached projection")
+            return
+        }
+        runner.expectTrue(PolyhedronEnvelope.replay(Data(encoded.dropLast())) == nil)
+        runner.expectTrue(PolyhedronEnvelope.replay(encoded + Data([32])) == nil)
+        if var object = (try? JSONSerialization.jsonObject(with: encoded)) as? [String: Any],
+           var inner = object["certificate"] as? [String: Any] {
+            inner["generatedRows"] = proof.generatedRows + 1
+            object["certificate"] = inner
+            if let changed = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]) {
+                runner.expectTrue(PolyhedronEnvelope.replay(changed) == nil)
+            } else { runner.expectTrue(false, "Expected modified mathematical claim serialization") }
+        } else { runner.expectTrue(false, "Expected structured envelope") }
+        let changedProof = PolyhedralProjectionCertificate(dimension: 2, retained: 1,
+                                                           stages: proof.stages, generatedRows: proof.generatedRows+1)
+        runner.expectTrue(PolyhedronEnvelope.encode(rows, certificate: changedProof) == nil)
+    }
+}
+
 RegressionTestSuite.run(on: runner)
 
 runner.reportAndExit()
