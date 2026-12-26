@@ -13,3 +13,19 @@ jobs:
       - run: swift build -c release
       - run: swift run -c release --skip-build AxiomTestRunner
       - run: bash scripts/test_polyhedral_cli.sh "$(swift build -c release --show-bin-path)/axiom-polyhedron"
+      - name: Verify deterministic standalone mathematical source archive
+        shell: bash
+        run: |
+          python3 scripts/package_polyhedron.py dist/axiom-polyhedron-source.tar.gz
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          tar -xzf dist/axiom-polyhedron-source.tar.gz -C "$work"
+          python3 "$work/scripts/package_polyhedron.py" "$work/repacked.tar.gz"
+          cmp dist/axiom-polyhedron-source.tar.gz "$work/repacked.tar.gz"
+          swift build -c release --package-path "$work"
+          swift run -c release --skip-build --package-path "$work" axiom-polyhedron-acceptance
+          bash "$work/scripts/test_polyhedral_cli.sh" "$(swift build -c release --show-bin-path --package-path "$work")/axiom-polyhedron"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axiom-polyhedron-source
+          path: dist/axiom-polyhedron-source.tar.gz
