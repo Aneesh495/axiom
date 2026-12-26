@@ -12,4 +12,6 @@ The projection API retains leading coordinates and records the complete normaliz
 
 The canonical detached JSON envelope binds the exact original rational input, projection stages, generated-row count and rational witness spelling. Replay checks canonical bytes and independently verifies every stage. The native standalone command supports solve, project and replay for explicit finite mathematical halfspaces, with unknown and invalid outcomes kept distinct. Its acceptance executes outside the checkout. A 48-row two-sided synthetic model requires exactly 576 pair generations; the native representative acceptance checks the exact work and raw-row boundary and rejection at 575. No speed claim is made.
 
-Next: isolated deterministic source archive, native rebuild and relocated acceptance. This is not yet a released study.
+The standalone source archive has nine explicit inputs and a derived minimal Swift package manifest. Its build uses only native BigInt, Rational and the mathematical study plus its independent CLI and acceptance entry points. Rebuild and compare archive bytes from a relocated extraction, then build and execute native acceptance and the CLI outside that checkout. The archive does not include the program verifier or actual SMT runtime.
+
+The gzip wrapper uses fixed-size stored DEFLATE blocks rather than version-dependent compressed data. This intentionally trades a small source-archive size increase for cross-host byte identity; standard gzip extraction is verified in the packer and the relocated build.
