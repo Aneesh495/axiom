@@ -303,3 +303,25 @@ public struct Rational: Comparable, Hashable, CustomStringConvertible, Expressib
         return "\(numerator)/\(denominator)"
     }
 }
+
+
+extension Rational {
+    /// Tight enclosing reduced coordinates in [0,1] with denominators at
+    /// most the given bound. The mediant search preserves determinant one;
+    /// when the mediant denominator exceeds the bound, no interior reduced
+    /// coordinate can qualify. This is an isolated exact arithmetic query.
+    public func boundedUnitBracket(maxDenominator bound: Int) -> (lower: Rational, upper: Rational)? {
+        guard (1...4096).contains(bound), self >= .zero, self <= .one else { return nil }
+        var lower = Rational.zero
+        var upper = Rational.one
+        if self == lower || self == upper { return (self, self) }
+        let limit = BigInt(bound)
+        while lower.denominator + upper.denominator <= limit {
+            let middle = Rational(lower.numerator + upper.numerator,
+                                  lower.denominator + upper.denominator)
+            if self == middle { return (self, self) }
+            if self < middle { upper = middle } else { lower = middle }
+        }
+        return (lower, upper)
+    }
+}
