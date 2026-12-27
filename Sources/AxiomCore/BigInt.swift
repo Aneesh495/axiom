@@ -505,7 +505,8 @@ public struct BigInt: Comparable, Hashable, CustomStringConvertible, Expressible
     public static func lcm(_ a: BigInt, _ b: BigInt) -> BigInt {
         if a.isZero || b.isZero { return BigInt.zero }
         let g = gcd(a, b)
-        return (a / g) * b
+        let product = (a / g) * b
+        return product.isNegative ? -product : product
     }
 
     public func power(_ exponent: Int) -> BigInt {
