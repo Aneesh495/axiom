@@ -76,6 +76,28 @@ runner.suite("BigInt Arithmetic and Logic") {
     }
 }
 
+runner.suite("Exact integer radix decoding") {
+    runner.test("Failable radix parsing rejects invalid bases and decodes letters through base 36") {
+        for radix in [Int.min, -1, 0, 1, 37, Int.max] {
+            runner.expectTrue(BigInt("10", radix: radix) == nil)
+        }
+        let alphabet = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        for radix in 2...36 {
+            for digit in 0..<radix {
+                let text = String(alphabet[digit])
+                runner.expectEqual(BigInt(text, radix: radix), BigInt(digit))
+                runner.expectEqual(BigInt(text.lowercased(), radix: radix), BigInt(digit))
+            }
+            if radix < 36 {
+                runner.expectTrue(BigInt(String(alphabet[radix]), radix: radix) == nil)
+            }
+        }
+        runner.expectEqual(BigInt("zz", radix: 36), BigInt(1295))
+        runner.expectEqual(BigInt("-0xFF", radix: 16), BigInt(-255))
+        runner.expectEqual(BigInt("+0b101", radix: 2), BigInt(5))
+    }
+}
+
 runner.suite("Signed exact least common multiple") {
     runner.test("LCM is nonnegative and agrees with independent bounded multiple search") {
         for a in -12...12 {

@@ -63,6 +63,8 @@ public struct BigInt: Comparable, Hashable, CustomStringConvertible, Expressible
     }
 
     public init?(_ string: String, radix: Int = 10) {
+        // A failable parser must reject invalid radices before narrowing.
+        guard (2...36).contains(radix) else { return nil }
         var str = string.trimmingCharacters(in: .whitespacesAndNewlines)
         if str.isEmpty { return nil }
 
@@ -88,9 +90,17 @@ public struct BigInt: Comparable, Hashable, CustomStringConvertible, Expressible
         let bigRadix = BigInt(UInt64(radix))
 
         for char in str {
-            guard let digit = char.hexDigitValue, digit < radix else {
-                return nil
+            let digit: Int?
+            if let existing = char.hexDigitValue {
+                digit = existing
+            } else if let ascii = char.asciiValue, (65...90).contains(ascii) {
+                digit = Int(ascii) - 65 + 10
+            } else if let ascii = char.asciiValue, (97...122).contains(ascii) {
+                digit = Int(ascii) - 97 + 10
+            } else {
+                digit = nil
             }
+            guard let digit, digit < radix else { return nil }
             result = result * bigRadix + BigInt(UInt64(digit))
         }
 
