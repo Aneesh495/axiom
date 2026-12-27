@@ -12,6 +12,32 @@ import AxiomVerify
 /// during the implementation of the Axiom formal verification kernel.
 public struct RegressionTestSuite {
     public static func run(on runner: TestHarness) {
+        runner.suite("Exact bounded rational unit brackets") {
+            runner.test("Mediant brackets agree with literal rational coordinates") {
+                for bound in 1...12 {
+                    let literal = Set((1...bound).flatMap { d in
+                        (0...d).map { a in Rational(BigInt(a), BigInt(d)) }
+                    }).sorted()
+                    for d in 1...18 {
+                        for a in 0...d {
+                            let x = Rational(BigInt(a), BigInt(d))
+                            guard let enclosure = x.boundedUnitBracket(maxDenominator: bound) else {
+                                runner.expectTrue(false, "Missing valid bracket")
+                                continue
+                            }
+                            runner.expectEqual(enclosure.lower, literal.last(where: { $0 <= x })!)
+                            runner.expectEqual(enclosure.upper, literal.first(where: { $0 >= x })!)
+                        }
+                    }
+                }
+                let nearOne = Rational(4095, 4096)
+                runner.expectEqual(nearOne.boundedUnitBracket(maxDenominator: 4095)?.upper, Rational.one)
+                runner.expectEqual(nearOne.boundedUnitBracket(maxDenominator: 4095)?.lower, Rational(4094, 4095))
+                runner.expectTrue(Rational(-1).boundedUnitBracket(maxDenominator: 5)?.lower == nil)
+                runner.expectTrue(Rational(2).boundedUnitBracket(maxDenominator: 5)?.lower == nil)
+                runner.expectTrue(Rational.zero.boundedUnitBracket(maxDenominator: 0)?.lower == nil)
+            }
+        }
         runner.suite("Axiom Kernel TDD Regression & Bug Reproduction Suite") {
 
             // BUG-001: Linear Integer Disequality Refutation Over Unconstrained Tableau
