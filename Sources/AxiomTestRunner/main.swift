@@ -112,6 +112,24 @@ runner.suite("Rational Exact Fractions") {
         runner.expectEqual(Rational(" +1.25 ")!, Rational(5, 4))
     }
 
+    runner.test("Rational conversion rounds exact quotient at binary64 boundaries") {
+        let huge = BigInt.one << 2048
+        runner.expectEqual(Rational(huge + .one, huge - .one).asDouble, 1.0)
+        runner.expectEqual(Rational(-huge - .one, huge - .one).asDouble, -1.0)
+        let unit = Double.leastNonzeroMagnitude
+        let halfUnitDen = BigInt.one << 1075
+        runner.expectEqual(Rational(BigInt.one, halfUnitDen).asDouble.bitPattern, 0.0.bitPattern)
+        runner.expectEqual(Rational(BigInt.minusOne, halfUnitDen).asDouble.bitPattern, (-0.0).bitPattern)
+        runner.expectEqual(Rational(BigInt(3), halfUnitDen).asDouble, 2 * unit)
+        let tieDen = BigInt.one << 53
+        runner.expectEqual(Rational(tieDen + .one, tieDen).asDouble, 1.0)
+        runner.expectEqual(Rational(tieDen + BigInt(3), tieDen).asDouble, 1.0.nextUp.nextUp)
+        for value in [unit, -unit, 2 * unit, Double.leastNormalMagnitude, 1.0, -1.0,
+                      Double.greatestFiniteMagnitude, -Double.greatestFiniteMagnitude] {
+            runner.expectEqual(Rational(value).asDouble.bitPattern, value.bitPattern)
+        }
+    }
+
     runner.test("Decimal and string conversions") {
         let r1 = Rational("0.75")!
         runner.expectEqual(r1, Rational(3, 4))

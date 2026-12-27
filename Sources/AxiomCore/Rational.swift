@@ -253,11 +253,47 @@ public struct Rational: Comparable, Hashable, CustomStringConvertible, Expressib
     }
 
     public var asDouble: Double {
-        guard let numDouble = Double(numerator.description),
-              let denDouble = Double(denominator.description) else {
-            return Double.nan
+        if numerator.isZero { return 0.0 }
+        let sign: UInt64 = numerator.isNegative ? (UInt64(1) << 63) : 0
+        let n = numerator.isNegative ? -numerator : numerator
+        let d = denominator
+        let infinity = Double(bitPattern: sign | (UInt64(0x7ff) << 52))
+        let zero = Double(bitPattern: sign)
+
+        // The bit-width difference is either the exact floor of log2(n/d)
+        // or one greater. Avoid huge shifts outside binary64's relevant range.
+        var exponent = n.bitWidth - d.bitWidth
+        if exponent > 1024 { return infinity }
+        if exponent < -1075 { return zero }
+        let below = exponent >= 0 ? n < (d << exponent) : (n << (-exponent)) < d
+        if below { exponent -= 1 }
+        if exponent > 1023 { return infinity }
+        if exponent < -1075 { return zero }
+
+        // Round the exact quotient to the representable quantum, including
+        // subnormal values. No separately rounded numerator or denominator.
+        let quantum = max(exponent - 52, -1074)
+        let scaledN = quantum < 0 ? n << (-quantum) : n
+        let scaledD = quantum > 0 ? d << quantum : d
+        let qr = scaledN.quotientAndRemainder(dividingBy: scaledD)
+        var rounded = qr.quotient
+        let doubledRemainder = qr.remainder << 1
+        if doubledRemainder > scaledD || (doubledRemainder == scaledD && rounded.isOdd) {
+            rounded = rounded + .one
         }
-        return numDouble / denDouble
+        var significand = rounded.magnitude.first ?? 0
+        if significand == 0 { return zero }
+        if quantum == -1074 && significand < (UInt64(1) << 52) {
+            return Double(bitPattern: sign | significand)
+        }
+        var outputExponent = quantum + 52
+        if significand == (UInt64(1) << 53) {
+            significand >>= 1
+            outputExponent += 1
+        }
+        if outputExponent > 1023 { return infinity }
+        let fraction = significand & ((UInt64(1) << 52) - 1)
+        return Double(bitPattern: sign | (UInt64(outputExponent + 1023) << 52) | fraction)
     }
 
     public var description: String {
