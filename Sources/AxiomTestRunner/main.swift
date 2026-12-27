@@ -76,6 +76,24 @@ runner.suite("BigInt Arithmetic and Logic") {
     }
 }
 
+runner.suite("Signed exact least common multiple") {
+    runner.test("LCM is nonnegative and agrees with independent bounded multiple search") {
+        for a in -12...12 {
+            for b in -12...12 {
+                let expected: Int
+                if a == 0 || b == 0 {
+                    expected = 0
+                } else {
+                    expected = (1...(Swift.abs(a * b))).first { $0 % a == 0 && $0 % b == 0 }!
+                }
+                runner.expectEqual(BigInt.lcm(BigInt(a), BigInt(b)), BigInt(expected))
+            }
+        }
+        let huge = BigInt.one << 130
+        runner.expectEqual(BigInt.lcm(-huge, huge * BigInt(3)), huge * BigInt(3))
+    }
+}
+
 runner.suite("Rational Exact Fractions") {
     runner.test("Canonical simplification and reduction") {
         let r1 = Rational(BigInt(14), BigInt(21))
