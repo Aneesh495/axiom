@@ -55,6 +55,20 @@ runner.suite("BigInt Arithmetic and Logic") {
         runner.expectEqual((BigInt(1024) >> 4), BigInt(64))
     }
 
+    runner.test("Signed integer narrowing includes the minimum representable value") {
+        let lo = BigInt(Int64.min)
+        let hi = BigInt(Int64.max)
+        runner.expectEqual(lo.asInt64, Int64.min)
+        runner.expectEqual(hi.asInt64, Int64.max)
+        runner.expectEqual((lo + .one).asInt64, Int64.min + 1)
+        runner.expectTrue((lo - .one).asInt64 == nil)
+        runner.expectTrue((hi + .one).asInt64 == nil)
+        runner.expectEqual(BigInt("-9223372036854775808")!.asInt64, Int64.min)
+        for value in -100...100 {
+            runner.expectEqual(BigInt(value).asInt64, Int64(value))
+        }
+    }
+
     runner.test("Decimal string parsing and roundtrip") {
         let original = "-987654321098765432109876543210123456789"
         let val = BigInt(original)!

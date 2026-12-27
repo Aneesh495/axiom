@@ -613,7 +613,12 @@ public struct BigInt: Comparable, Hashable, CustomStringConvertible, Expressible
                 return Int64(limb)
             }
         } else {
-            if limb <= UInt64(Int64.max) + 1 {
+            // The magnitude of Int64.min cannot itself be converted to
+            // Int64 before negation, even though its signed value fits.
+            if limb == UInt64(Int64.max) + 1 {
+                return Int64.min
+            }
+            if limb <= UInt64(Int64.max) {
                 return -Int64(limb)
             }
         }
