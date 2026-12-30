@@ -12,6 +12,45 @@ import AxiomVerify
 /// during the implementation of the Axiom formal verification kernel.
 public struct RegressionTestSuite {
     public static func run(on runner: TestHarness) {
+
+        runner.suite("Rolling numerical sums") {
+            runner.test("Ring buffer recovers small finite sums after large values leave") {
+                var singleton = RingBuffer<Double>(capacity: 1)
+                singleton.push(1e16)
+                singleton.push(1)
+                runner.expectEqual(singleton.sum, 1.0)
+                runner.expectEqual(singleton.average, 1.0)
+                singleton.push(-3)
+                runner.expectEqual(singleton.sum, -3.0)
+
+                for sign in [1.0, -1.0] {
+                    var ring = RingBuffer<Double>(capacity: 3)
+                    ring.push(sign * 1e16); ring.push(sign); ring.push(sign)
+                    ring.push(sign * 2)
+                    runner.expectEqual(ring.sum, sign * 4)
+                    runner.expectEqual(ring.average, sign * 4 / 3)
+                    ring.push(sign * 4)
+                    runner.expectEqual(ring.sum, sign * 7)
+                    ring.clear()
+                    runner.expectEqual(ring.sum, 0.0)
+                    ring.push(sign * 7)
+                    runner.expectEqual(ring.sum, sign * 7)
+                }
+
+                for capacity in 1...8 {
+                    var ring = RingBuffer<Double>(capacity: capacity)
+                    var literal: [Int] = []
+                    for i in 0..<128 {
+                        let next = (i * i * 17 + i * 31) % 101 - 50
+                        if literal.count == capacity { literal.removeFirst() }
+                        literal.append(next)
+                        ring.push(Double(next))
+                        runner.expectEqual(ring.sum, Double(literal.reduce(0, +)))
+                    }
+                }
+            }
+        }
+
         runner.suite("Exact bounded rational unit brackets") {
             runner.test("Mediant brackets agree with literal rational coordinates") {
                 for bound in 1...12 {

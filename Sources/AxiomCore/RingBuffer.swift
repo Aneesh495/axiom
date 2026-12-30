@@ -7,6 +7,7 @@ public struct RingBuffer<Element: BinaryFloatingPoint>: Sendable where Element: 
     private var writeIndex: Int = 0
     private var currentCount: Int = 0
     private var rollingSum: Double = 0.0
+    private var rollingCompensation: Double = 0.0
 
     public let capacity: Int
 
@@ -39,9 +40,12 @@ public struct RingBuffer<Element: BinaryFloatingPoint>: Sendable where Element: 
         if currentCount == capacity {
             // Overwriting old element
             let oldVal = Double(buffer[writeIndex])
-            rollingSum += (valDouble - oldVal)
+            // Separate removal and insertion so a tiny replacement is not
+            // lost when the outgoing sample is much larger.
+            accumulate(-oldVal)
+            accumulate(valDouble)
         } else {
-            rollingSum += valDouble
+            accumulate(valDouble)
             currentCount += 1
         }
 
@@ -49,13 +53,30 @@ public struct RingBuffer<Element: BinaryFloatingPoint>: Sendable where Element: 
         writeIndex = (writeIndex + 1) % capacity
     }
 
+    // Neumaier compensation retains low-order terms through cancellation.
+    // Nonfinite intermediate arithmetic follows the previous Double behavior.
+    private mutating func accumulate(_ delta: Double) {
+        let next = rollingSum + delta
+        if !next.isFinite {
+            rollingSum = next
+            rollingCompensation = 0.0
+            return
+        }
+        if Swift.abs(rollingSum) >= Swift.abs(delta) {
+            rollingCompensation += (rollingSum - next) + delta
+        } else {
+            rollingCompensation += (delta - next) + rollingSum
+        }
+        rollingSum = next
+    }
+
     public var sum: Double {
-        return rollingSum
+        return rollingSum + rollingCompensation
     }
 
     public var average: Double {
         guard currentCount > 0 else { return 0.0 }
-        return rollingSum / Double(currentCount)
+        return sum / Double(currentCount)
     }
 
     public var variance: Double {
@@ -73,5 +94,6 @@ public struct RingBuffer<Element: BinaryFloatingPoint>: Sendable where Element: 
         writeIndex = 0
         currentCount = 0
         rollingSum = 0.0
+        rollingCompensation = 0.0
     }
 }
