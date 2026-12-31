@@ -158,6 +158,35 @@ public struct Rational: Comparable, Hashable, CustomStringConvertible, Expressib
         self.init(n, BigInt.one)
     }
 
+    // The operands of cross cancellation are already reduced. The only
+    // remaining normalization is the sign (and canonical zero).
+    private init(reducedNumerator p: BigInt, reducedDenominator q: BigInt) {
+        if p.isZero {
+            numerator = .zero
+            denominator = .one
+        } else if q.isNegative {
+            numerator = -p
+            denominator = -q
+        } else {
+            numerator = p
+            denominator = q
+        }
+    }
+
+    private static func cancel(_ a: BigInt, _ b: BigInt) -> (BigInt, BigInt) {
+        if a == .one || a == .minusOne || b == .one || b == .minusOne {
+            return (a, b)
+        }
+        let g = BigInt.gcd(a, b)
+        if g == .one { return (a, b) }
+        return (a / g, b / g)
+    }
+
+    private static func wide(_ lhs: Rational, _ rhs: Rational) -> Bool {
+        return lhs.numerator.magnitude.count > 1 || lhs.denominator.magnitude.count > 1
+            || rhs.numerator.magnitude.count > 1 || rhs.denominator.magnitude.count > 1
+    }
+
     // MARK: - Constants
 
     public static let zero = Rational(BigInt.zero, BigInt.one)
@@ -211,16 +240,23 @@ public struct Rational: Comparable, Hashable, CustomStringConvertible, Expressib
 
     public static func * (lhs: Rational, rhs: Rational) -> Rational {
         if lhs.isZero || rhs.isZero { return Rational.zero }
-        let num = lhs.numerator * rhs.numerator
-        let den = lhs.denominator * rhs.denominator
-        return Rational(num, den)
+        if !wide(lhs, rhs) {
+            return Rational(lhs.numerator * rhs.numerator, lhs.denominator * rhs.denominator)
+        }
+        let (p, s) = cancel(lhs.numerator, rhs.denominator)
+        let (r, q) = cancel(rhs.numerator, lhs.denominator)
+        return Rational(reducedNumerator: p * r, reducedDenominator: q * s)
     }
 
     public static func / (lhs: Rational, rhs: Rational) -> Rational {
         precondition(!rhs.isZero, "Division by zero in Rational")
-        let num = lhs.numerator * rhs.denominator
-        let den = lhs.denominator * rhs.numerator
-        return Rational(num, den)
+        if lhs.isZero { return .zero }
+        if !wide(lhs, rhs) {
+            return Rational(lhs.numerator * rhs.denominator, lhs.denominator * rhs.numerator)
+        }
+        let (p, r) = cancel(lhs.numerator, rhs.numerator)
+        let (s, q) = cancel(rhs.denominator, lhs.denominator)
+        return Rational(reducedNumerator: p * s, reducedDenominator: q * r)
     }
 
     public var reciprocal: Rational {

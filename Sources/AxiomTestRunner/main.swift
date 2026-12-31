@@ -1628,6 +1628,8 @@ runner.suite("Bounded exact polyhedral projection growth") {
     }
 }
 
+RationalProductTests.run(on: runner)
+
 RegressionTestSuite.run(on: runner)
 
 runner.reportAndExit()
