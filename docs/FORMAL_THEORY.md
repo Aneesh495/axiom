@@ -67,6 +67,54 @@ When a basic variable $x_i$ violates its lower bound ($x_i < l_i$):
    and update all basic variable definitions.
 4. If no such entering variable exists, the row yields an infeasibility certificate $\sum_j \lambda_j a_{ij} \le 0$ with $\lambda_i > 0$ (Farkas' Lemma).
 
+### 3.2 Canonical rational products and quotients
+
+For reduced nonzero fractions a/b and c/d with positive denominators,
+the product numerator and denominator can be formed before a second
+normalization only after removing both possible cross factors:
+
+- g = gcd(|a|, d), h = gcd(|c|, b).
+- p = a/g, s = d/g, r = c/h, q = b/h.
+- (a/b)(c/d) = (p*r)/(q*s).
+
+The four numerator/denominator pairs are coprime: p with q and r with s
+because the original input fractions were reduced; p with s and r with q
+because their entire respective gcds were divided out. Therefore the
+resulting product is already reduced. For division, interchange c and d,
+cancel gcd(|a|,|c|) and gcd(d,b), and normalize the sign of the denominator.
+Zero is represented as 0/1; division by zero retains its precondition.
+
+The Swift implementation in Rational.swift uses the literal construction
+for small operands and the cross-factor method for wide operands. It
+retains the same public constructor, exact comparison and canonical
+hash equality. Cross cancellation shrinks intermediate product bit widths
+when large shared factors exist, but costs additional gcd work; a
+coprime input is an important adverse control. No general solver speedup
+follows from the arithmetic-level bound.
+
+The release AxiomTestRunner compares 7,872 product/quotient cases against
+the direct cross-product-and-reduce constructor, tests canonical gcd and
+positive denominators, and independently checks the two wide cancellation examples against the literal fractions 55/91 and 65/77. It measures alternating paired runs on
+cancellable, coprime, and small inputs. Timing excludes operand
+construction and does not assert a performance threshold.
+
+Example release measurements (macOS runner, median of five alternating
+pairs; durations per complete batch, in milliseconds):
+
+| Operation | Operations | Direct | Cross-cancelled |
+| --- | ---: | ---: | ---: |
+| Wide cancellable multiply | 16 | 10.83 | 7.11 |
+| Wide cancellable divide | 16 | 9.30 | 5.60 |
+| Wide coprime multiply | 4 | 132.38 | 66.53 |
+| Wide coprime divide | 4 | 129.90 | 66.68 |
+| Small multiply | 2304 | 2.30 | 2.21 |
+| Small divide | 2304 | 1.74 | 1.74 |
+
+A second run of the same benchmark had similar wide gains and a roughly
+14% slower small multiplication batch (2.19 to 2.51 ms); the small
+path retains direct normalization, so no small-input speedup is claimed.
+These timings measure isolated arithmetic, not full solver throughput.
+
 ---
 
 ## 4. Quantifier-Free Linear Integer Arithmetic (QF_LIA)
