@@ -1,0 +1,9 @@
+# Exact affine normalization and the integer divisibility gate
+
+The arithmetic parser represents a supported expression as a constant rational and a finite map from numeric atomic terms to rational coefficients. Addition and subtraction merge keys, zero coefficients are removed, unary negation scales the map, and multiplication is accepted only when at most one normalized factor has nonempty variable support. Real division is accepted only by a nonzero normalized constant. Numeric shared terms are atomic in the linear relaxation; unsupported arithmetic must not be converted to an unrelated unconstrained variable.
+
+For integer equality, normalize LHS - RHS before applying the divisibility necessary condition. If all surviving variables have integer sort and every coefficient and the constant are integral, their coefficient GCD must divide the constant. This follows because every integer linear combination is a multiple of that GCD. It is not sufficient in the presence of other bounds or constraints. The implementation consumes the same affine representation as the real relaxation instead of walking repeated variable occurrences independently.
+
+An unsupported arithmetic assertion produces unknown, with a scope-local counter restored on pop/reset. A proved linear contradiction can still be returned from the supported subset; otherwise unsupported assertions cannot certify a satisfying model. The bounded integer search continues to propagate unknown. Constant inequalities compare the signed LHS minus RHS difference with zero, not its negation.
+
+Native test controls compare the five old outcomes with independent expected values, cover repeated/cancelled variables, nested scaling, unsupported nonlinear terms, scope restoration and SMT-level absence of a model on unknown. This is a linear arithmetic domain boundary, not nonlinear solving, complete integer theory, or a proof of all mixed-theory interactions.

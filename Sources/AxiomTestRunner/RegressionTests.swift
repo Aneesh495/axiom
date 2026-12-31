@@ -127,6 +127,81 @@ public struct RegressionTestSuite {
             }
         }
 
+        runner.suite("Affine arithmetic soundness") {
+            runner.test("Independent affine boundary observations") {
+                let x = Expr.variable(name: "affine_probe_x", sort: .int)
+                let y = Expr.variable(name: "affine_probe_y", sort: .int)
+                let r = Expr.variable(name: "affine_probe_r", sort: .real)
+                let t = Expr.variable(name: "affine_probe_t", sort: .real)
+                func label(_ result: TheoryResult) -> String {
+                    switch result {
+                    case .consistent: return "consistent"
+                    case .unknown: return "unknown"
+                    case .conflict: return "conflict"
+                    }
+                }
+                let observed = [
+                    label(LIASolver().assertLiteral(.eq(.add([x, x]), .intConst(1)))),
+                    label(LIASolver().assertLiteral(.eq(.mul([.intConst(2), x, y]), .intConst(3)))),
+                    label(LRASolver().assertLiteral(.eq(.mul([r, t]), .realConst(Rational(3))))),
+                    label(LRASolver().assertLiteral(.gt(.realConst(Rational(4)), .realConst(Rational(1))))),
+                    label(LRASolver().assertLiteral(.ge(.realConst(Rational(1)), .realConst(Rational(4)))))
+                ]
+                runner.expectEqual(observed, ["conflict", "unknown", "unknown", "consistent", "conflict"])
+            }
+
+            runner.test("GCD combines repeated integer variables before divisibility") {
+                let x = Expr.variable(name: "gcd_x", sort: .int)
+                let y = Expr.variable(name: "gcd_y", sort: .int)
+                for lhs in [Expr.add([x, x]), .add([.mul([.intConst(2), .add([x, y])]), x, x]), .neg(.add([x, x]))] {
+                    let lia = LIASolver()
+                    let equation = Expr.eq(lhs, .intConst(1))
+                    if case .conflict = lia.assertLiteral(equation) {} else {
+                        runner.expectTrue(false, "Expected exact integer divisibility conflict for \(equation)")
+                    }
+                }
+                let lia = LIASolver()
+                runner.expectEqual(lia.assertLiteral(.eq(.add([x, x, .neg(x)]), .intConst(1))), .consistent)
+                runner.expectEqual(lia.checkConsistency(), .consistent)
+                runner.expectEqual(lia.integerVariableValue(x), BigInt(1))
+            }
+
+            runner.test("Nonlinear factors cannot be dropped or used as GCD evidence") {
+                let x = Expr.variable(name: "nonlinear_x", sort: .int)
+                let y = Expr.variable(name: "nonlinear_y", sort: .int)
+                let lia = LIASolver()
+                lia.pushScope()
+                runner.expectEqual(lia.assertLiteral(.eq(.mul([.intConst(2), x, y]), .intConst(3))), .unknown)
+                runner.expectEqual(lia.checkConsistency(), .unknown)
+                lia.popScope()
+                runner.expectEqual(lia.assertLiteral(.eq(x, .intConst(1))), .consistent)
+                runner.expectEqual(lia.checkConsistency(), .consistent)
+
+                let r = Expr.variable(name: "nonlinear_r", sort: .real)
+                let t = Expr.variable(name: "nonlinear_t", sort: .real)
+                let lra = LRASolver()
+                lra.pushScope()
+                runner.expectEqual(lra.assertLiteral(.eq(.mul([r, t]), .realConst(Rational(3)))), .unknown)
+                runner.expectEqual(lra.checkConsistency(), .unknown)
+                lra.popScope()
+                runner.expectEqual(lra.assertLiteral(.eq(r, .realConst(Rational(2)))), .consistent)
+                runner.expectEqual(lra.checkConsistency(), .consistent)
+                let smt = SMTSolver()
+                _ = smt.assert(.eq(.mul([x, y]), .intConst(3)))
+                runner.expectEqual(smt.check(), .unknown)
+                runner.expectTrue(smt.getModel() == nil)
+            }
+
+            runner.test("Constant greater bounds compare the signed affine difference") {
+                let lra = LRASolver()
+                runner.expectEqual(lra.assertLiteral(.ge(.realConst(Rational(4)), .realConst(Rational(1)))), .consistent)
+                runner.expectEqual(lra.assertLiteral(.gt(.realConst(Rational(4)), .realConst(Rational(1)))), .consistent)
+                if case .conflict = lra.assertLiteral(.ge(.realConst(Rational(1)), .realConst(Rational(4)))) {} else {
+                    runner.expectTrue(false, "False constant greater bound must conflict")
+                }
+            }
+        }
+
         runner.suite("Axiom Kernel TDD Regression & Bug Reproduction Suite") {
 
             // BUG-001: Linear Integer Disequality Refutation Over Unconstrained Tableau

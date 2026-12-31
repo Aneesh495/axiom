@@ -97,8 +97,11 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
 
     /// Check if sum(a_i * x_i) == c has integer solutions by verifying gcd(a_1..a_n) divides c.
     private func checkGCDInfeasibility(lhs: Expr, rhs: Expr, original: Expr) -> TheoryResult? {
-        let (coeffs, c) = extractLinearCoefficients(lhs: lhs, rhs: rhs)
-        guard !coeffs.isEmpty, !c.isZero else { return nil }
+        guard let form = AffineForm.difference(lhs, rhs),
+              !form.terms.isEmpty, !form.constant.isZero,
+              form.terms.keys.allSatisfy({ $0.sort == .int }) else { return nil }
+        let c = form.constant
+        let coeffs = form.terms.values
 
         var g = BigInt.zero
         for coeff in coeffs {
@@ -117,51 +120,6 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
             return .conflict(explanation: [original])
         }
         return nil
-    }
-
-    private func extractLinearCoefficients(lhs: Expr, rhs: Expr) -> (coeffs: [Rational], constant: Rational) {
-        // Collect linear terms from lhs - rhs
-        var coeffs: [Rational] = []
-        var constant = Rational.zero
-
-        func walk(_ e: Expr, mult: Rational) {
-            switch e {
-            case let .intConst(i):
-                constant = constant + mult * Rational(i)
-            case let .realConst(r):
-                constant = constant + mult * r
-            case .variable:
-                coeffs.append(mult)
-            case let .add(terms):
-                for t in terms { walk(t, mult: mult) }
-            case let .sub(a, b):
-                walk(a, mult: mult)
-                walk(b, mult: -mult)
-            case let .mul(terms):
-                var constFactor = Rational(1)
-                var varTerm: Expr?
-                for t in terms {
-                    if case let .intConst(i) = t {
-                        constFactor = constFactor * Rational(i)
-                    } else if case let .realConst(r) = t {
-                        constFactor = constFactor * r
-                    } else {
-                        varTerm = t
-                    }
-                }
-                if let v = varTerm {
-                    walk(v, mult: mult * constFactor)
-                } else {
-                    constant = constant + mult * constFactor
-                }
-            default:
-                break
-            }
-        }
-
-        walk(lhs, mult: Rational(1))
-        walk(rhs, mult: Rational(-1))
-        return (coeffs, constant)
     }
 
     // MARK: - Bounded Branch-and-Bound

@@ -66,6 +66,8 @@ public final class LRASolver: TheorySolver, @unchecked Sendable {
 
     private var undoHistory: [BoundUndo] = []
     private var scopeLimits: [Int] = []
+    private var unsupportedAssertions = 0
+    private var unsupportedScopes: [Int] = []
 
     // Asserted input constraints
     private var assertedConstraints: [Expr] = []
@@ -455,10 +457,12 @@ public struct FarkasCertificate: Sendable {
 
     public func pushScope() {
         scopeLimits.append(undoHistory.count)
+        unsupportedScopes.append(unsupportedAssertions)
     }
 
     public func popScope() {
         guard let limit = scopeLimits.popLast() else { return }
+        if let prior = unsupportedScopes.popLast() { unsupportedAssertions = prior }
         while undoHistory.count > limit {
             let undo = undoHistory.removeLast()
             lowerBounds[undo.variable] = undo.oldLower
@@ -486,6 +490,8 @@ public struct FarkasCertificate: Sendable {
         values.removeAll(keepingCapacity: true)
         undoHistory.removeAll(keepingCapacity: true)
         scopeLimits.removeAll(keepingCapacity: true)
+        unsupportedAssertions = 0
+        unsupportedScopes.removeAll(keepingCapacity: true)
         assertedConstraints.removeAll(keepingCapacity: true)
         pendingDeductions.removeAll(keepingCapacity: true)
         isConflicted = false
@@ -524,7 +530,7 @@ public struct FarkasCertificate: Sendable {
             case let .gt(lhs, rhs):
                 return assertInequality(lhs: lhs, rhs: rhs, isStrict: false, isGreater: false, originalExpr: originalExpr)
             case let .eq(lhs, rhs):
-                var poly = toPolynomial(expr: lhs) - toPolynomial(expr: rhs)
+                guard var poly = polynomialDifference(lhs, rhs) else { return unsupportedArithmetic() }
                 if poly.terms.isEmpty {
                     if poly.constant.isZero {
                         return .conflict(explanation: [originalExpr])
@@ -557,7 +563,7 @@ public struct FarkasCertificate: Sendable {
     }
 
     private func assertEquality(lhs: Expr, rhs: Expr, originalExpr: Expr) -> TheoryResult {
-        var poly = toPolynomial(expr: lhs) - toPolynomial(expr: rhs)
+        guard var poly = polynomialDifference(lhs, rhs) else { return unsupportedArithmetic() }
 
         if poly.terms.isEmpty {
             if poly.constant.isZero {
@@ -611,14 +617,14 @@ public struct FarkasCertificate: Sendable {
         originalExpr: Expr
     ) -> TheoryResult {
         // Form: poly <= constant or poly >= constant
-        var poly = toPolynomial(expr: lhs) - toPolynomial(expr: rhs)
+        guard var poly = polynomialDifference(lhs, rhs) else { return unsupportedArithmetic() }
         let effectiveStrict = isStrict
         var effectiveGreater = isGreater
 
         if poly.terms.isEmpty {
             // Constant inequality: e.g. 0 <= 5
             let isSatisfied = effectiveGreater
-                ? (effectiveStrict ? -poly.constant > .zero : -poly.constant >= .zero)
+                ? (effectiveStrict ? poly.constant > .zero : poly.constant >= .zero)
                 : (effectiveStrict ? poly.constant < .zero : poly.constant <= .zero)
             if !isSatisfied {
                 return .conflict(explanation: [originalExpr])
@@ -661,48 +667,18 @@ public struct FarkasCertificate: Sendable {
         return setBound(variable: s, bound: boundInfo, isLower: effectiveGreater)
     }
 
-    private func toPolynomial(expr: Expr) -> LinearPolynomial {
-        switch expr {
-        case let .realConst(r):
-            return LinearPolynomial(constant: r)
-        case let .intConst(i):
-            return LinearPolynomial(constant: Rational(i))
-        case .variable:
-            let v = registerVariable(expr)
-            return LinearPolynomial(terms: [v: Rational(1)], constant: .zero)
-        case let .add(terms):
-            var poly = LinearPolynomial()
-            for t in terms {
-                poly = poly + toPolynomial(expr: t)
-            }
-            return poly
-        case let .sub(a, b):
-            return toPolynomial(expr: a) - toPolynomial(expr: b)
-        case let .mul(terms):
-            // Linear multiplication: constant * expr
-            var constFactor = Rational(1)
-            var varPoly = LinearPolynomial()
-            var hasVar = false
-            for t in terms {
-                let p = toPolynomial(expr: t)
-                if p.terms.isEmpty {
-                    constFactor = constFactor * p.constant
-                } else if !hasVar {
-                    varPoly = p
-                    hasVar = true
-                }
-            }
-            if hasVar {
-                return varPoly * constFactor
-            } else {
-                return LinearPolynomial(constant: constFactor)
-            }
-        case let .neg(inner):
-            return toPolynomial(expr: inner) * Rational(-1)
-        default:
-            let v = registerVariable(expr)
-            return LinearPolynomial(terms: [v: Rational(1)], constant: .zero)
+    private func unsupportedArithmetic() -> TheoryResult {
+        unsupportedAssertions += 1
+        return .unknown
+    }
+
+    private func polynomialDifference(_ lhs: Expr, _ rhs: Expr) -> LinearPolynomial? {
+        guard let form = AffineForm.difference(lhs, rhs) else { return nil }
+        var result = LinearPolynomial(constant: form.constant)
+        for term in form.terms.keys.sorted(by: { $0.description < $1.description }) {
+            result.addTerm(variable: registerVariable(term), coefficient: form.terms[term]!)
         }
+        return result
     }
 
     /// Perform bound propagation across tableau rows to derive new bounds and shared equalities.
@@ -800,7 +776,9 @@ public struct FarkasCertificate: Sendable {
     }
 
     public func checkConsistency() -> TheoryResult {
-        return checkFeasibility()
+        let result = checkFeasibility()
+        if case .conflict = result { return result }
+        return unsupportedAssertions > 0 ? .unknown : result
     }
 
     public func propagateDeductions() -> [TheoryDeduction] {
