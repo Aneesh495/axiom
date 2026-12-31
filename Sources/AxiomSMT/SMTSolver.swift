@@ -146,6 +146,7 @@ public final class SMTSolver: @unchecked Sendable {
     // MARK: - Solving Loop
 
     public func check(assumptions: [Expr] = []) -> SMTResult {
+        cachedModel = nil
         let allFormulas = flattenConjunctions(assertedFormulas + assumptions)
         guard !allFormulas.isEmpty else {
             lastResult = .sat
@@ -161,6 +162,7 @@ public final class SMTSolver: @unchecked Sendable {
         // 1. If all formulas are purely ground theory literals, Nelson-Oppen is complete
         if isPureTheoryConjunction(formulas: allFormulas) {
             nelsonOppen.pushScope()
+            var assertionUnknown = false
             for f in allFormulas {
                 let res = nelsonOppen.assertLiteral(f)
                 if case .conflict = res {
@@ -168,6 +170,7 @@ public final class SMTSolver: @unchecked Sendable {
                     lastResult = .unsat
                     return .unsat
                 }
+                if case .unknown = res { assertionUnknown = true }
             }
 
             let noRes = nelsonOppen.checkConsistency()
@@ -177,8 +180,13 @@ public final class SMTSolver: @unchecked Sendable {
                 return .unsat
             }
 
+            if assertionUnknown || noRes == .unknown {
+                nelsonOppen.popScope()
+                lastResult = .unknown
+                return .unknown
+            }
             lastResult = .sat
-            synthesizeModel()
+            synthesizeModel(formulas: allFormulas)
             nelsonOppen.popScope()
             return .sat
         }
@@ -208,6 +216,7 @@ public final class SMTSolver: @unchecked Sendable {
 
                 nelsonOppen.pushScope()
                 var conflictOccurred = false
+                var theoryUnknown = false
                 var conflictExplanation: [Expr] = []
 
                 for lit in activeLiterals {
@@ -217,6 +226,7 @@ public final class SMTSolver: @unchecked Sendable {
                         conflictExplanation = explanation
                         break
                     }
+                    if case .unknown = aRes { theoryUnknown = true }
                 }
 
                 if !conflictOccurred {
@@ -225,13 +235,20 @@ public final class SMTSolver: @unchecked Sendable {
                         conflictOccurred = true
                         conflictExplanation = explanation
                     }
+                    if case .unknown = cRes { theoryUnknown = true }
                 }
 
                 if !conflictOccurred {
-                    // Consistent with all theories: satisfiable!
-                    nelsonOppen.popScope()
+                    if theoryUnknown {
+                        // An unresolved arrangement is not a conflict lemma.
+                        // Conservatively return unknown rather than prune it.
+                        nelsonOppen.popScope()
+                        lastResult = .unknown
+                        return .unknown
+                    }
                     lastResult = .sat
-                    synthesizeModel()
+                    synthesizeModel(formulas: allFormulas)
+                    nelsonOppen.popScope()
                     return .sat
                 }
 
@@ -299,9 +316,9 @@ public final class SMTSolver: @unchecked Sendable {
         return true
     }
 
-    private func synthesizeModel() {
+    private func synthesizeModel(formulas: [Expr]? = nil) {
         var allVars = Set<Expr>()
-        for f in assertedFormulas {
+        for f in formulas ?? assertedFormulas {
             collectVariables(f, into: &allVars)
         }
 

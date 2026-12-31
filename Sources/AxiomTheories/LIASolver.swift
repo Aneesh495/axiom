@@ -3,13 +3,15 @@ import AxiomCore
 import AxiomAST
 import AxiomSAT
 
-/// Dedicated decision procedure for Quantifier-Free Linear Integer Arithmetic (QF_LIA).
-/// Combines Simplex linear relaxation, Gomory mixed-integer cutting planes, and Branch-and-Bound search.
+/// Bounded branch-and-bound over a Simplex relaxation for linear integer arithmetic.
+/// Search exhaustion is inconclusive, not a satisfiability certificate.
 public final class LIASolver: TheorySolver, @unchecked Sendable {
     public let theoryId: TheoryId = .lia
 
     private let simplex: LRASolver
     private var integerVars: Set<Expr> = []
+    private var integerVarScopes: [Set<Expr>] = []
+    private var integerWitness: [Expr: BigInt]?
     private var constraints: [Expr] = []
     private var disequalities: [(lhs: Expr, rhs: Expr, reason: Expr)] = []
     private var scopeLimits: [Int] = []
@@ -27,11 +29,13 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
 
     /// Register an integer-typed variable.
     public func registerIntegerVariable(_ expr: Expr) {
+        integerWitness = nil
         integerVars.insert(expr)
         _ = simplex.registerVariable(expr)
     }
 
     public func assertLiteral(_ literal: Expr) -> TheoryResult {
+        integerWitness = nil
         constraints.append(literal)
 
         // Check for integer variables in the expression
@@ -160,62 +164,64 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
         return (coeffs, constant)
     }
 
-    // MARK: - Branch-and-Bound with Gomory Cuts
+    // MARK: - Bounded Branch-and-Bound
 
-    /// Check integer consistency by first solving the continuous relaxation and then branching.
+    /// A successful leaf captures an integer witness before every speculative
+    /// relaxation scope is unwound. A cutoff does not establish SAT or UNSAT.
     public func checkConsistency() -> TheoryResult {
-        return checkConsistency(depth: 0)
+        integerWitness = nil
+        return search(depth: 0)
     }
 
-    private func checkConsistency(depth: Int) -> TheoryResult {
+    private func search(depth: Int) -> TheoryResult {
         if isConflicted {
             return .conflict(explanation: conflictExplanation)
         }
+        let relaxed = simplex.checkConsistency()
+        guard case .consistent = relaxed else { return relaxed }
 
-        // 1. Solve continuous relaxation
-        let relaxResult = simplex.checkConsistency()
-        if case .conflict = relaxResult {
-            return relaxResult
+        guard let variable = findFractionalIntegerVariable() else {
+            var witness: [Expr: BigInt] = [:]
+            for variable in integerVars {
+                guard let value = simplex.variableValue(variable), value.isInteger else {
+                    return .unknown
+                }
+                witness[variable] = value.numerator
+            }
+            integerWitness = witness
+            return .consistent
+        }
+        guard depth < 6, let value = simplex.variableValue(variable) else {
+            return .unknown
         }
 
-        // 2. Check integrality of all integer variables
-        if let fractionalVar = findFractionalIntegerVariable() {
-            if depth >= 6 {
-                return .consistent
+        let floor = value.floor
+        let bounds: [Expr] = [
+            .le(variable, .intConst(floor)),
+            .ge(variable, .intConst(floor + BigInt(1)))
+        ]
+        var sawUnknown = false
+        for bound in bounds {
+            // These are internal relaxation constraints, not caller assertions.
+            simplex.pushScope()
+            let asserted = simplex.assertLiteral(bound)
+            let result: TheoryResult
+            if case .consistent = asserted {
+                result = search(depth: depth + 1)
+            } else {
+                result = asserted
             }
-
-            let val = simplex.variableValue(fractionalVar)!
-            let floorVal = val.floor
-            let ceilVal = floorVal + BigInt(1)
-
-            // Try Left Branch: v <= floorVal
-            pushScope()
-            let leftBound = Expr.le(fractionalVar, .intConst(floorVal))
-            let leftRes = simplex.assertLiteral(leftBound)
-            if case .consistent = leftRes {
-                let subRes = checkConsistency(depth: depth + 1)
-                if case .consistent = subRes {
-                    return .consistent
-                }
+            simplex.popScope()
+            switch result {
+            case .consistent: return .consistent
+            case .unknown: sawUnknown = true
+            case .conflict: break
             }
-            popScope()
-
-            // Try Right Branch: v >= ceilVal
-            pushScope()
-            let rightBound = Expr.ge(fractionalVar, .intConst(ceilVal))
-            let rightRes = simplex.assertLiteral(rightBound)
-            if case .consistent = rightRes {
-                let subRes = checkConsistency(depth: depth + 1)
-                if case .consistent = subRes {
-                    return .consistent
-                }
-            }
-            popScope()
-
-            return .conflict(explanation: constraints)
         }
 
-        return .consistent
+        // Only two proved conflicts cover the integer domain. The explanation
+        // contains caller literals, never synthetic branch assumptions.
+        return sawUnknown ? .unknown : .conflict(explanation: constraints)
     }
 
     private func evaluateTerm(_ expr: Expr) -> Rational? {
@@ -230,7 +236,7 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
 
     /// Find an integer variable with a fractional value in the continuous Simplex tableau.
     private func findFractionalIntegerVariable() -> Expr? {
-        for vExpr in integerVars {
+        for vExpr in integerVars.sorted(by: { $0.description < $1.description }) {
             if let val = simplex.variableValue(vExpr) {
                 if !val.isInteger {
                     return vExpr
@@ -243,6 +249,8 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
     // MARK: - TheorySolver Conformance
 
     public func pushScope() {
+        integerWitness = nil
+        integerVarScopes.append(integerVars)
         scopeLimits.append(constraints.count)
         disequalityScopeLimits.append(disequalities.count)
         simplex.pushScope()
@@ -250,6 +258,8 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
 
     public func popScope() {
         guard let limit = scopeLimits.popLast() else { return }
+        integerWitness = nil
+        if let variables = integerVarScopes.popLast() { integerVars = variables }
         while constraints.count > limit {
             _ = constraints.popLast()
         }
@@ -268,6 +278,8 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
 
     public func reset() {
         integerVars.removeAll(keepingCapacity: true)
+        integerVarScopes.removeAll(keepingCapacity: true)
+        integerWitness = nil
         constraints.removeAll(keepingCapacity: true)
         disequalities.removeAll(keepingCapacity: true)
         scopeLimits.removeAll(keepingCapacity: true)
@@ -287,8 +299,7 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
     }
 
     public func integerVariableValue(_ expr: Expr) -> BigInt? {
-        guard let val = simplex.variableValue(expr), val.isInteger else { return nil }
-        return val.numerator
+        return integerWitness?[expr]
     }
 
     // MARK: - Variable Extraction Helper
