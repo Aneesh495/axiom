@@ -51,6 +51,8 @@ enum RationalProductTests {
                     (Rational(g * BigInt(5), BigInt(7)), Rational(BigInt(11), g * BigInt(13))),
                     (Rational(g * BigInt(5), BigInt(7)), Rational(g * BigInt(11), BigInt(13)))
                 ]
+                runner.expectEqual(cancellation[0].0 * cancellation[0].1, Rational(55,91))
+                runner.expectEqual(cancellation[1].0 / cancellation[1].1, Rational(65,77))
                 let coprime: [(Rational,Rational)] = [
                     (Rational(BigInt(2).power(521), BigInt(3).power(337)),
                      Rational(BigInt(5).power(211), BigInt(7).power(191)))
