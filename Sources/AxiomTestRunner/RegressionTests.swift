@@ -127,6 +127,54 @@ public struct RegressionTestSuite {
             }
         }
 
+        runner.suite("Integer disequality witnesses") {
+            runner.test("Integer witnesses satisfy simultaneous affine exclusions") {
+                let x = Expr.variable(name: "excluded_x", sort: .int)
+                let y = Expr.variable(name: "excluded_y", sort: .int)
+                let lia = LIASolver()
+                _ = lia.assertLiteral(.ge(x, .intConst(0)))
+                _ = lia.assertLiteral(.le(x, .intConst(2)))
+                _ = lia.assertLiteral(.eq(y, .intConst(0)))
+                _ = lia.assertLiteral(.not(.eq(.add([x, y]), .intConst(0))))
+                _ = lia.assertLiteral(.not(.eq(x, .intConst(1))))
+                let result = lia.checkConsistency()
+                runner.expectEqual(result, .consistent)
+                runner.expectEqual(lia.integerVariableValue(x), BigInt(2))
+                runner.expectEqual(lia.integerVariableValue(y), BigInt.zero)
+            }
+
+            runner.test("Excluded singleton is inconsistent regardless of assertion order and pop") {
+                let x = Expr.variable(name: "singleton_x", sort: .int)
+                let lia = LIASolver()
+                _ = lia.assertLiteral(.eq(x, .intConst(0)))
+                lia.pushScope()
+                _ = lia.assertLiteral(.not(.eq(x, .intConst(0))))
+                if case .conflict = lia.checkConsistency() {} else {
+                    runner.expectTrue(false, "Fixed excluded value must conflict")
+                }
+                lia.popScope()
+                runner.expectEqual(lia.checkConsistency(), .consistent)
+                runner.expectEqual(lia.integerVariableValue(x), BigInt.zero)
+                let reversed = LIASolver()
+                _ = reversed.assertLiteral(.not(.eq(.add([x, x]), .intConst(0))))
+                _ = reversed.assertLiteral(.eq(x, .intConst(0)))
+                if case .conflict = reversed.checkConsistency() {} else {
+                    runner.expectTrue(false, "Later equality must not invalidate an accepted exclusion")
+                }
+            }
+
+            runner.test("Constant false exclusion persists and scopes correctly") {
+                let lia = LIASolver()
+                lia.pushScope()
+                _ = lia.assertLiteral(.not(.eq(.intConst(3), .intConst(3))))
+                if case .conflict = lia.checkConsistency() {} else {
+                    runner.expectTrue(false, "False constant must persist")
+                }
+                lia.popScope()
+                runner.expectEqual(lia.checkConsistency(), .consistent)
+            }
+        }
+
         runner.suite("Affine arithmetic soundness") {
             runner.test("Independent affine boundary observations") {
                 let x = Expr.variable(name: "affine_probe_x", sort: .int)
