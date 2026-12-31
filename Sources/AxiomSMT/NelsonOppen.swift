@@ -7,6 +7,7 @@ import AxiomTheories
 /// Result of Nelson-Oppen combined theory consistency check.
 public enum NelsonOppenResult: Sendable, Equatable {
     case consistent
+    case unknown
     case conflict(explanation: [Expr])
 }
 
@@ -230,6 +231,7 @@ public final class NelsonOppenEngine: @unchecked Sendable {
         let (purifiedLit, defs) = purifier.purify(literal: literal)
         let allLiteralsToAssert = [purifiedLit] + defs
 
+        var sawUnknown = false
         for lit in allLiteralsToAssert {
             let tids = purifier.determineTheories(lit)
             for tid in tids {
@@ -238,22 +240,26 @@ public final class NelsonOppenEngine: @unchecked Sendable {
                 if case let .conflict(explanation) = res {
                     return .conflict(explanation: explanation)
                 }
+                if case .unknown = res { sawUnknown = true }
             }
         }
 
         updateSharedVariables()
-        return .consistent
+        return sawUnknown ? .unknown : .consistent
     }
 
     /// Execute the Nelson-Oppen equality sharing fixed-point loop.
     public func checkConsistency() -> NelsonOppenResult {
-        // Initial individual theory consistency checks
+        // A proved conflict takes precedence over an unresolved theory.
+        var sawUnknown = false
         for (_, solver) in solvers {
             let res = solver.checkConsistency()
             if case let .conflict(explanation) = res {
                 return .conflict(explanation: explanation)
             }
+            if case .unknown = res { sawUnknown = true }
         }
+        if sawUnknown { return .unknown }
 
         updateSharedVariables()
         if sharedVariables.count < 2 {
@@ -288,18 +294,22 @@ public final class NelsonOppenEngine: @unchecked Sendable {
                                 let filtered = explanation.filter { $0 != deduction.literal }
                                 return .conflict(explanation: filtered + deduction.explanation)
                             }
+                            if case .unknown = res { return .unknown }
                         }
                     }
                 }
             }
 
             // Run consistency checks after propagation step
+            sawUnknown = false
             for (_, solver) in solvers {
                 let res = solver.checkConsistency()
                 if case let .conflict(explanation) = res {
                     return .conflict(explanation: explanation)
                 }
+                if case .unknown = res { sawUnknown = true }
             }
+            if sawUnknown { return .unknown }
         }
 
         return .consistent

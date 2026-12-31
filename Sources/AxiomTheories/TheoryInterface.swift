@@ -16,6 +16,8 @@ public enum TheoryId: String, CaseIterable, Sendable {
 public enum TheoryResult: Sendable, Equatable {
     /// The current set of asserted literals is satisfiable in this theory.
     case consistent
+    /// The bounded procedure could not establish either result.
+    case unknown
     /// The current set of asserted literals is unsatisfiable.
     /// Contains an unsatisfiable core (explanation) of input literals that caused the refutation.
     case conflict(explanation: [Expr])
@@ -50,7 +52,7 @@ public protocol TheorySolver: AnyObject {
     func reset()
 
     /// Incrementally assert a literal (equality, disequality, or inequality).
-    /// Returns .conflict if immediate inconsistency is detected, or .consistent otherwise.
+    /// Returns .conflict for refutation, .unknown for unsupported or unresolved input, or .consistent for accepted assertions.
     func assertLiteral(_ literal: Expr) -> TheoryResult
 
     /// Perform a full consistency check over all currently asserted literals.
