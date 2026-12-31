@@ -77,6 +77,56 @@ public struct RegressionTestSuite {
                 runner.expectTrue(Rational.zero.boundedUnitBracket(maxDenominator: 0)?.lower == nil)
             }
         }
+
+        runner.suite("Integer search exhaustion and scope restoration") {
+            runner.test("Seven independent fractional relaxations cannot certify SAT at depth six") {
+                let solver = SMTSolver()
+                for i in 0..<7 {
+                    let x = Expr.variable(name: Symbol("fractional_\(i)"), sort: .int)
+                    _ = solver.assert(.ge(.mul([.intConst(2), x]), .intConst(1)))
+                }
+                runner.expectEqual(solver.check(), .unknown, "Unresolved integer branches must not be reported SAT or UNSAT")
+                runner.expectTrue(solver.getModel() == nil, "Unknown has no certified model")
+            }
+
+            runner.test("Successful integer branching preserves witness and caller scope") {
+                let lia = LIASolver()
+                let x = Expr.variable(name: "scoped_integer", sort: .int)
+                lia.pushScope()
+                _ = lia.assertLiteral(.ge(.mul([.intConst(2), x]), .intConst(1)))
+                runner.expectEqual(lia.checkConsistency(), .consistent)
+                runner.expectTrue(lia.integerVariableValue(x).map { $0 >= BigInt(1) } ?? false,
+                                  "Integer witness must survive internal backtracking")
+                lia.popScope()
+                _ = lia.assertLiteral(.eq(x, .intConst(0)))
+                runner.expectEqual(lia.checkConsistency(), .consistent, "Pop restores the caller scope, not an internal search branch")
+                runner.expectEqual(lia.integerVariableValue(x), BigInt.zero)
+            }
+
+            runner.test("Small bounded integer feasibility agrees with direct enumeration") {
+                for lower in -3...3 {
+                    for upper in lower...3 {
+                        let lia = LIASolver()
+                        let x = Expr.variable(name: "bounded_integer", sort: .int)
+                        _ = lia.assertLiteral(.ge(.mul([.intConst(2), x]), .intConst(BigInt(lower))))
+                        _ = lia.assertLiteral(.le(.mul([.intConst(2), x]), .intConst(BigInt(upper))))
+                        let possible = (-3...3).contains { lower <= 2 * $0 && 2 * $0 <= upper }
+                        let result = lia.checkConsistency()
+                        if possible {
+                            runner.expectEqual(result, .consistent)
+                            if let found = lia.integerVariableValue(x) {
+                                runner.expectTrue(BigInt(lower) <= found * BigInt(2) && found * BigInt(2) <= BigInt(upper))
+                            } else {
+                                runner.expectTrue(false, "Feasible result requires an integer witness")
+                            }
+                        } else {
+                            if case .conflict = result {} else { runner.expectTrue(false, "Expected bounded integer contradiction") }
+                        }
+                    }
+                }
+            }
+        }
+
         runner.suite("Axiom Kernel TDD Regression & Bug Reproduction Suite") {
 
             // BUG-001: Linear Integer Disequality Refutation Over Unconstrained Tableau
