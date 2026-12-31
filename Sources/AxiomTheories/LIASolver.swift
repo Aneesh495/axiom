@@ -58,6 +58,16 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
 
         if case let .not(inner) = literal, case let .eq(lhs, rhs) = inner {
             disequalities.append((lhs: lhs, rhs: rhs, reason: literal))
+            guard let form = integerExclusion(lhs, rhs) else { return .unknown }
+            for term in form.terms.keys { registerIntegerVariable(term) }
+            if form.terms.isEmpty && form.constant.isZero {
+                isConflicted = true
+                conflictExplanation = [literal]
+                conflictScopeLevel = scopeLimits.count
+                return .conflict(explanation: [literal])
+            }
+            // An exclusion is a disjunction, not a convex simplex constraint.
+            return .consistent
         }
 
         let canon: Expr
@@ -139,6 +149,23 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
         guard case .consistent = relaxed else { return relaxed }
 
         guard let variable = findFractionalIntegerVariable() else {
+            for exclusion in disequalities {
+                guard let form = integerExclusion(exclusion.lhs, exclusion.rhs) else { return .unknown }
+                var value = form.constant
+                for (term, coefficient) in form.terms {
+                    guard let termValue = simplex.variableValue(term) else { return .unknown }
+                    value = value + coefficient * termValue
+                }
+                if value.isZero {
+                    // For integer-valued affine terms, lhs != rhs iff lhs <= rhs - 1
+                    // or lhs >= rhs + 1. Explore both convex halves at the same budget.
+                    guard depth < 6 else { return .unknown }
+                    return searchBranches([
+                        .le(exclusion.lhs, .sub(exclusion.rhs, .intConst(1))),
+                        .ge(exclusion.lhs, .add([exclusion.rhs, .intConst(1)]))
+                    ], depth: depth)
+                }
+            }
             var witness: [Expr: BigInt] = [:]
             for variable in integerVars {
                 guard let value = simplex.variableValue(variable), value.isInteger else {
@@ -158,6 +185,10 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
             .le(variable, .intConst(floor)),
             .ge(variable, .intConst(floor + BigInt(1)))
         ]
+        return searchBranches(bounds, depth: depth)
+    }
+
+    private func searchBranches(_ bounds: [Expr], depth: Int) -> TheoryResult {
         var sawUnknown = false
         for bound in bounds {
             // These are internal relaxation constraints, not caller assertions.
@@ -182,14 +213,13 @@ public final class LIASolver: TheorySolver, @unchecked Sendable {
         return sawUnknown ? .unknown : .conflict(explanation: constraints)
     }
 
-    private func evaluateTerm(_ expr: Expr) -> Rational? {
-        if let v = simplex.variableValue(expr) {
-            return v
+    private func integerExclusion(_ lhs: Expr, _ rhs: Expr) -> AffineForm? {
+        guard let form = AffineForm.difference(lhs, rhs),
+              form.constant.isInteger,
+              form.terms.allSatisfy({ $0.key.sort == .int && $0.value.isInteger }) else {
+            return nil
         }
-        if case let .intConst(i) = expr {
-            return Rational(i)
-        }
-        return nil
+        return form
     }
 
     /// Find an integer variable with a fractional value in the continuous Simplex tableau.
