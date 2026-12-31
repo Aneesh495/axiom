@@ -128,6 +128,28 @@ public struct RegressionTestSuite {
         }
 
         runner.suite("Affine arithmetic soundness") {
+            runner.test("Independent affine boundary observations") {
+                let x = Expr.variable(name: "affine_probe_x", sort: .int)
+                let y = Expr.variable(name: "affine_probe_y", sort: .int)
+                let r = Expr.variable(name: "affine_probe_r", sort: .real)
+                let t = Expr.variable(name: "affine_probe_t", sort: .real)
+                func label(_ result: TheoryResult) -> String {
+                    switch result {
+                    case .consistent: return "consistent"
+                    case .unknown: return "unknown"
+                    case .conflict: return "conflict"
+                    }
+                }
+                let observed = [
+                    label(LIASolver().assertLiteral(.eq(.add([x, x]), .intConst(1)))),
+                    label(LIASolver().assertLiteral(.eq(.mul([.intConst(2), x, y]), .intConst(3)))),
+                    label(LRASolver().assertLiteral(.eq(.mul([r, t]), .realConst(Rational(3))))),
+                    label(LRASolver().assertLiteral(.gt(.realConst(Rational(4)), .realConst(Rational(1))))),
+                    label(LRASolver().assertLiteral(.ge(.realConst(Rational(1)), .realConst(Rational(4)))))
+                ]
+                runner.expectEqual(observed, ["conflict", "unknown", "unknown", "consistent", "conflict"])
+            }
+
             runner.test("GCD combines repeated integer variables before divisibility") {
                 let x = Expr.variable(name: "gcd_x", sort: .int)
                 let y = Expr.variable(name: "gcd_y", sort: .int)
