@@ -1738,7 +1738,7 @@ runner.suite("Boolean disequality parity") {
     runner.test("Odd and even disequality rings respect scope and Boolean constants") {
         for count in 3...10 {
             let solver=EUFSolver()
-            let vars=(0..<count).map { Expr.variable(name:"parity-ring-\($0)",sort:.bool) }
+            let vars=(0..<count).map { Expr.variable(name:Symbol("parity-ring-\($0)"),sort:.bool) }
             for i in 0..<(count-1) { _=solver.assertLiteral(.not(.eq(vars[i],vars[i+1]))) }
             _=solver.assertLiteral(.eq(vars[0],.boolConst(false)))
             solver.pushScope()
