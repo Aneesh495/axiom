@@ -148,3 +148,26 @@ A formula $\phi$ is partitioned into purified conjunctions $\phi_1 \land \phi_2$
 ### Boolean abstraction and witness identity
 
 The Tseitin variable for a Boolean constant is assigned the constant's truth by a unit clause; the encoder returns that variable, not the unit's signed satisfying literal. Otherwise negating false would invert an already-negated literal. All propositional literals use the SAT path rather than an uninterpreted-equality shortcut. Boolean equality is biconditional; two Boolean distinct operands are XOR, and three or more cannot be pairwise distinct in a two-element domain. This is a semantic lowering, not a theory atom that may be assigned independently. A Boolean witness uses the exact expression-to-proposition mapping of the current CNF (never a symbol hash), reset for every check including incremental assumptions. Tests exercise contradictions, constants, Boolean equality/distinct, and literal model values across pushes, pops and assumptions. These are propositional correctness controls; they do not establish general combined-theory model completeness.
+
+### N-ary distinct and equality
+
+For a well-sorted list of terms, distinctness means that all pairs
+with different argument indices are unequal. Thus `distinct(a,b,c)`
+lowers to `(a != b) AND (a != c) AND (b != c)`. Its negation means
+at least one pair is equal, not that every pair is equal. The solver
+sends these equality atoms through the same Boolean abstraction and
+theory checks as ordinary equality. For Boolean terms the two-element
+domain retains the specialized XOR/constant lowering.
+
+The general expansion allocates O(n²) pairs. The top-level solver
+returns UNKNOWN for non-Boolean distinct expressions exceeding 256
+arguments, including nested occurrences; there is no completeness or
+unbounded-allocation claim. The raw EUF interface supports positive
+pairwise distinct and binary negated distinct. An arbitrary negated
+n-ary disjunction needs SAT search, so the raw interface returns
+UNKNOWN rather than silently accepting it.
+
+Native tests exercise equal arguments, congruent function results,
+negated relations, arithmetic equalities, alternate Boolean
+assignments, and scoped assumptions. This fixes one concrete source
+of false SAT; it is not a proof of completeness of all mixed theories.

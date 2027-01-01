@@ -161,6 +161,13 @@ public final class SMTSolver: @unchecked Sendable {
             return .unsat
         }
 
+        // Distinct lowering is quadratic. Refuse oversized non-Boolean
+        // expansions explicitly rather than allocating an unchecked CNF.
+        if allFormulas.contains(where: exceedsDistinctExpansion) {
+            lastResult = .unknown
+            return .unknown
+        }
+
         // 1. If all formulas are purely ground theory literals, Nelson-Oppen is complete
         if isPureTheoryConjunction(formulas: allFormulas) {
             nelsonOppen.pushScope()
@@ -298,8 +305,9 @@ public final class SMTSolver: @unchecked Sendable {
         switch expr {
         case let .eq(lhs, rhs):
             return lhs.sort != .bool || rhs.sort != .bool
-        case let .distinct(args):
-            return !args.allSatisfy { $0.sort == .bool }
+        case .distinct:
+            // Route even a ground non-Boolean distinct through pairwise CNF.
+            return false
         case .le, .lt, .ge, .gt, .bvULt, .bvULe, .bvSLt, .bvSLe, .apply:
             return true
         case let .not(inner):
@@ -311,6 +319,12 @@ public final class SMTSolver: @unchecked Sendable {
         default:
             return false
         }
+    }
+
+    private func exceedsDistinctExpansion(_ expr: Expr) -> Bool {
+        if case let .distinct(args) = expr, args.count > 256,
+           !args.allSatisfy({ $0.sort == .bool }) { return true }
+        return expr.subterms.contains(where: exceedsDistinctExpansion)
     }
 
     private func isPureTheoryConjunction(formulas: [Expr]) -> Bool {

@@ -24,7 +24,8 @@ public struct CNFFormula: Sendable {
 }
 
 /// Polarity-aware Plaisted-Greenbaum Tseitin transformation converting first-order boolean formulas
-/// into equisatisfiable Conjunctive Normal Form (CNF) in linear time O(n).
+/// into equisatisfiable Conjunctive Normal Form (CNF), linear in the expression
+/// after compound relations such as n-ary distinct are expanded.
 public final class TseitinTransformer: @unchecked Sendable {
     public enum Polarity {
         case positive
@@ -93,7 +94,19 @@ public final class TseitinTransformer: @unchecked Sendable {
             if args.count == 2 { return encode(.xor(args[0], args[1]), polarity: polarity) }
             return encode(.boolConst(false), polarity: polarity)
 
-        case .variable, .eq, .distinct, .apply, .lt, .le, .gt, .ge,
+        case let .distinct(args):
+            // Distinct is an n-ary conjunction of pairwise disequalities.
+            // Encoding the conjunction also preserves negation: at least
+            // one pair must be equal, not every pair.
+            var pairs: [Expr] = []
+            for i in args.indices {
+                for j in args.indices.dropFirst(i + 1) {
+                    pairs.append(.not(.eq(args[i], args[j])))
+                }
+            }
+            return encode(.and(pairs), polarity: polarity)
+
+        case .variable, .eq, .apply, .lt, .le, .gt, .ge,
              .bvULt, .bvULe, .bvSLt, .bvSLe:
             // Atomic propositions or theory predicates
             return getOrCreateVar(for: expr)

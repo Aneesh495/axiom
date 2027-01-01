@@ -158,6 +158,9 @@ public struct RegressionTestSuite {
                 runner.expectEqual(actual,cases.map{$0.1})
                 runner.expectEqual([inside,outside,assumed,recovered],[.unsat,.sat,.unsat,.sat])
                 runner.expectTrue(directConflict)
+                let oversized=SMTSolver()
+                _=oversized.assert(.distinct((0..<257).map { Expr.variable("big_dist_\($0)",u) }))
+                runner.expectEqual(oversized.check(),.unknown)
             }
         }
 
