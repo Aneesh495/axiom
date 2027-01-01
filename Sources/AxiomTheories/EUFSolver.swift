@@ -201,6 +201,50 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         for (da, db, literal) in disequalities where find(da) == find(db) {
             return .conflict(explanation: explainEquivalence(da, db) + [literal])
         }
+        // A Boolean disequality requires opposite truth values. Collapse
+        // equalities first, then two-color the remaining quotient graph.
+        // True and false are permanently opposite even without an explicit
+        // disequality in the trail. This refutes odd cycles, including those
+        // mediated by Boolean-returning functions and array selects.
+        var graph: [Int: [Int]] = [:]
+        var reasons: [Expr] = []
+        func addOpposite(_ a: Int, _ b: Int) {
+            graph[a, default: []].append(b)
+            graph[b, default: []].append(a)
+        }
+        for (a,b,literal) in disequalities where nodes[a].term.sort == .bool
+                && nodes[b].term.sort == .bool {
+            let ra=find(a), rb=find(b)
+            addOpposite(ra,rb)
+            reasons.append(literal)
+            reasons.append(contentsOf: explainEquivalence(a,ra))
+            reasons.append(contentsOf: explainEquivalence(b,rb))
+        }
+        if let t=termToNodeId[.boolConst(true)], let f=termToNodeId[.boolConst(false)] {
+            let rt=find(t), rf=find(f)
+            addOpposite(rt,rf)
+            reasons.append(contentsOf: explainEquivalence(t,rt))
+            reasons.append(contentsOf: explainEquivalence(f,rf))
+        }
+        var colors: [Int: Bool] = [:]
+        for start in graph.keys where colors[start] == nil {
+            colors[start]=false
+            var queue=[start]
+            var next=0
+            while next<queue.count {
+                let here=queue[next]
+                next+=1
+                let opposite = !colors[here]!
+                for neighbor in graph[here] ?? [] {
+                    if let color=colors[neighbor] {
+                        if color != opposite { return .conflict(explanation: reasons) }
+                    } else {
+                        colors[neighbor]=opposite
+                        queue.append(neighbor)
+                    }
+                }
+            }
+        }
         return .consistent
     }
 
