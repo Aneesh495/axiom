@@ -1877,6 +1877,22 @@ runner.suite("Finite Boolean argument congruence") {
     }
 }
 
+runner.suite("Finite Boolean functions across arithmetic theories") {
+    runner.test("Strictly ordered integer outputs cannot have three Boolean inputs") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("ordered-bool-\($0)"),sort:.bool) }
+        let values=args.map { Expr.apply(function:Symbol("ordered-f"),arguments:[$0],returnSort:.int) }
+        solver.assert(.lt(values[0],values[1]))
+        solver.push()
+        solver.assert(.lt(values[1],values[2]))
+        runner.expectTrue(solver.check() != .sat,"Three strictly ordered outputs of a unary Boolean function have no model")
+        solver.pop()
+        runner.expectTrue(solver.check() != .unsat,"Two ordered outputs are feasible")
+        solver.assert(.eq(args[0],args[1]))
+        runner.expectTrue(solver.check() != .sat,"Equal inputs cannot have strictly ordered results")
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)
