@@ -465,6 +465,54 @@ public struct RegressionTestSuite {
                     runner.expectTrue(proxy != user,"fresh proxy captured a user symbol")
                 } else { runner.expectTrue(false,"missing proxy definition") }
             }
+
+            runner.test("Parser execution preserves array contradictions across push and pop") {
+                let env=SMTLIBEnvironment()
+                let script="""
+                (declare-sort I 0)
+                (declare-sort V 0)
+                (declare-const a (Array I V))
+                (declare-const i I)
+                (declare-const j I)
+                (declare-const k I)
+                (declare-const v V)
+                (declare-const w V)
+                (assert (not (= i k)))
+                (assert (not (= j k)))
+                (push 1)
+                (assert (not (= (select (store (store a i v) j w) k) (select a k))))
+                (check-sat)
+                (pop 1)
+                (check-sat)
+                """
+                do {
+                    runner.expectEqual(try env.execute(script:script),["unsat","sat"])
+                } catch { runner.expectTrue(false,"SMT-LIB parser execution failed: \(error)") }
+            }
+            runner.test("Mixed arithmetic array results cannot advertise an unverified model") {
+                let a=Expr.variable("arith_a",.array(index:.int,element:.int))
+                let i=Expr.variable("arith_i",.int)
+                let j=Expr.variable("arith_j",.int)
+                let v=Expr.variable("arith_v",.int)
+                let l=Expr.select(array:.store(array:a,index:i,value:v),index:j)
+                let r=Expr.select(array:a,index:j)
+                let s=SMTSolver()
+                _=s.assert(.lt(i,j))
+                _=s.assert(.not(.eq(l,r)))
+                runner.expectTrue(s.check() != .sat,"An unresolved interpreted index arrangement is not SAT")
+                let exact=SMTSolver()
+                _=exact.assert(.not(.eq(.select(array:.store(array:a,index:i,value:v),index:i),v)))
+                runner.expectEqual(exact.check(),.unsat)
+                let safe=SMTSolver()
+                let ix=Sort.uninterpreted(name:Symbol("ModelIndex"),arity:0)
+                let value=Sort.uninterpreted(name:Symbol("ModelValue"),arity:0)
+                let lhs=Expr.variable("model_a",.array(index:ix,element:value))
+                let rhs=Expr.variable("model_b",lhs.sort)
+                _=safe.assert(.eq(lhs,rhs))
+                runner.expectEqual(safe.check(),.sat)
+                runner.expectTrue(safe.getModel()==nil,"no array witness is implemented")
+            }
+
             runner.test("Known distinct indices propagate through every nested store") {
                 let ind=Sort.uninterpreted(name:Symbol("RowIndex"),arity:0)
                 let val=Sort.uninterpreted(name:Symbol("RowValue"),arity:0)

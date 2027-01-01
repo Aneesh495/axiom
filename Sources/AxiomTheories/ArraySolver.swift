@@ -18,6 +18,8 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
 
     private let trail: TheoryTrail
     private let euf: EUFSolver
+    private let selectSymbol = SymbolPool.shared.fresh("array-select")
+    private let storeSymbol = SymbolPool.shared.fresh("array-store")
     private var isConflicted: Bool = false
     private var conflictExplanation: [Expr] = []
 
@@ -138,7 +140,7 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
             // Fresh Skolem witness index k
             guard case let .array(indexSort, _) = lhs.sort else { continue }
             skolemCounter += 1
-            let skolemName = Symbol("ax_skolem_\(skolemCounter)")
+            let skolemName = SymbolPool.shared.fresh("ax_skolem_\(skolemCounter)")
             let skolemIndex = Expr.variable(name: skolemName, sort: indexSort)
 
             let selA = Expr.select(array: lhs, index: skolemIndex)
@@ -282,13 +284,13 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
         case let .select(array, index):
             let eufArr = lowerToEUF(array)
             let eufIdx = lowerToEUF(index)
-            return .apply(function: Symbol("select"), arguments: [eufArr, eufIdx], returnSort: expr.sort)
+            return .apply(function: selectSymbol, arguments: [eufArr, eufIdx], returnSort: expr.sort)
 
         case let .store(array, index, value):
             let eufArr = lowerToEUF(array)
             let eufIdx = lowerToEUF(index)
             let eufVal = lowerToEUF(value)
-            return .apply(function: Symbol("store"), arguments: [eufArr, eufIdx, eufVal], returnSort: array.sort)
+            return .apply(function: storeSymbol, arguments: [eufArr, eufIdx, eufVal], returnSort: array.sort)
 
         case let .eq(lhs, rhs):
             return .eq(lowerToEUF(lhs), lowerToEUF(rhs))

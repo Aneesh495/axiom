@@ -18,13 +18,32 @@ public final class Purifier: @unchecked Sendable {
     private var proxyCounter: Int = 0
     private var subtermToProxy: [Expr: Expr] = [:]
     private var proxyDefinitions: [(proxy: Expr, definition: Expr)] = []
+    private struct ScopeSnapshot {
+        let counter: Int
+        let proxies: [Expr: Expr]
+        let definitionCount: Int
+    }
+    private var scopes: [ScopeSnapshot] = []
 
     public init() {}
 
     public func reset() {
         proxyCounter = 0
+        scopes.removeAll(keepingCapacity: true)
         subtermToProxy.removeAll(keepingCapacity: true)
         proxyDefinitions.removeAll(keepingCapacity: true)
+    }
+
+    public func pushScope() {
+        scopes.append(ScopeSnapshot(counter: proxyCounter, proxies: subtermToProxy,
+                                    definitionCount: proxyDefinitions.count))
+    }
+
+    public func popScope() {
+        guard let scope = scopes.popLast() else { return }
+        proxyCounter = scope.counter
+        subtermToProxy = scope.proxies
+        proxyDefinitions.removeSubrange(scope.definitionCount..<proxyDefinitions.count)
     }
 
     /// Purify a top-level constraint literal into pure theory literals and definitions.
@@ -44,7 +63,7 @@ public final class Purifier: @unchecked Sendable {
                 return (existingProxy, parent)
             }
             proxyCounter += 1
-            let proxyName = Symbol("pur_proxy_\(proxyCounter)")
+            let proxyName = SymbolPool.shared.fresh("pur_proxy_\(proxyCounter)")
             let proxyVar = Expr.variable(name: proxyName, sort: expr.sort)
             subtermToProxy[expr] = proxyVar
 
@@ -184,6 +203,12 @@ public final class NelsonOppenEngine: @unchecked Sendable {
     private var assertedLiterals: [Expr]
     private var sharedVariables: Set<Expr>
     private var deducedEqualities: Set<Expr>
+    private struct ScopeSnapshot {
+        let literalCount: Int
+        let shared: Set<Expr>
+        let deductions: Set<Expr>
+    }
+    private var scopes: [ScopeSnapshot] = []
 
     public init() {
         self.solvers = [:]
@@ -202,16 +227,23 @@ public final class NelsonOppenEngine: @unchecked Sendable {
     }
 
     public func pushScope() {
+        scopes.append(ScopeSnapshot(literalCount: assertedLiterals.count, shared: sharedVariables,
+                                    deductions: deducedEqualities))
+        purifier.pushScope()
         for solver in solvers.values {
             solver.pushScope()
         }
     }
 
     public func popScope() {
+        guard let scope = scopes.popLast() else { return }
         for solver in solvers.values {
             solver.popScope()
         }
-        deducedEqualities.removeAll(keepingCapacity: true)
+        purifier.popScope()
+        assertedLiterals.removeSubrange(scope.literalCount..<assertedLiterals.count)
+        sharedVariables = scope.shared
+        deducedEqualities = scope.deductions
     }
 
     public func reset() {
@@ -219,6 +251,7 @@ public final class NelsonOppenEngine: @unchecked Sendable {
             solver.reset()
         }
         purifier.reset()
+        scopes.removeAll(keepingCapacity: true)
         assertedLiterals.removeAll(keepingCapacity: true)
         sharedVariables.removeAll(keepingCapacity: true)
         deducedEqualities.removeAll(keepingCapacity: true)
@@ -232,9 +265,26 @@ public final class NelsonOppenEngine: @unchecked Sendable {
         let allLiteralsToAssert = [purifiedLit] + defs
 
         var sawUnknown = false
+        // Array ROW operates on original select/store structure and the
+        // original index equalities/disequalities. Routing only purified
+        // proxies by result sort drops both when element/index sorts are U.
+        // All ground equality literals form a sound EUF relaxation here;
+        // non-equality arithmetic remains with its own theory solver.
+        let isEquality: Bool
+        switch literal {
+        case .eq: isEquality = true
+        case let .not(child):
+            if case .eq = child { isEquality = true } else { isEquality = false }
+        default: isEquality = false
+        }
+        if isEquality, let arrays = solvers[.arrays] {
+            let result = arrays.assertLiteral(literal)
+            if case let .conflict(explanation) = result { return .conflict(explanation: explanation) }
+            if case .unknown = result { sawUnknown = true }
+        }
         for lit in allLiteralsToAssert {
             let tids = purifier.determineTheories(lit)
-            for tid in tids {
+            for tid in tids where tid != .arrays {
                 guard let solver = solvers[tid] else { continue }
                 let res = solver.assertLiteral(lit)
                 if case let .conflict(explanation) = res {

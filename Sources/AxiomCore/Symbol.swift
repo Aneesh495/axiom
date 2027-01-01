@@ -73,6 +73,17 @@ public final class SymbolPool: @unchecked Sendable {
         return Symbol(id: newId)
     }
 
+    /// Allocate an internal identity that cannot be recovered by interning
+    /// its display name. User syntax and generated terms remain disjoint,
+    /// even if a later assertion uses the same spelling.
+    public func fresh(_ displayName: String) -> Symbol {
+        lock.lock()
+        defer { lock.unlock() }
+        let id = UInt32(idToString.count)
+        idToString.append(displayName)
+        return Symbol(id: id)
+    }
+
     public func resolve(_ symbol: Symbol) -> String {
         lock.lock()
         defer { lock.unlock() }
