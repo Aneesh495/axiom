@@ -56,7 +56,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
     private var rank: [Int] = []
 
     // Undirected proof graph for conflict explanations
-    private var proofAdj: [Int: [(target: Int, reason: Expr)]] = [:]
+    private var proofAdj: [Int: [(target: Int, premises: [Expr])]] = [:]
 
     // Asserted disequalities: (nodeA, nodeB, originalExpr)
     private var disequalities: [(Int, Int, Expr)] = []
@@ -132,7 +132,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
     }
 
     /// Merge two equivalence classes with an explicit justification expression.
-    private func merge(nodeA: Int, nodeB: Int, reason: Expr) -> TheoryResult {
+    private func merge(nodeA: Int, nodeB: Int, reason: Expr, premises: [Expr]? = nil) -> TheoryResult {
         let rootA = find(nodeA)
         let rootB = find(nodeB)
         if rootA == rootB {
@@ -149,8 +149,9 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         }
 
         // Record proof edge for conflict explanations
-        proofAdj[nodeA, default: []].append((nodeB, reason))
-        proofAdj[nodeB, default: []].append((nodeA, reason))
+        let justification = premises ?? [reason]
+        proofAdj[nodeA, default: []].append((nodeB, justification))
+        proofAdj[nodeB, default: []].append((nodeA, justification))
         undoTrail.append(UndoStep(kind: .union(rootPushed: subRoot, oldParent: subRoot, newRoot: newRoot, oldRank: oldRank)))
         undoTrail.append(UndoStep(kind: .addProofEdge(a: nodeA, b: nodeB)))
 
@@ -179,7 +180,18 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
                 if let other = signatures[sig]?[sort] {
                     if find(other) == find(node.id) { continue }
                     let reason = Expr.eq(nodes[other].term, node.term)
-                    let result = merge(nodeA: other, nodeB: node.id, reason: reason)
+                    // A congruence edge is justified by its argument equalities,
+                    // not by the very conclusion it is supposed to prove.
+                    var premises: [Expr] = []
+                    if case let .apply(_, left, _) = nodes[other].term,
+                       case let .apply(_, right, _) = node.term {
+                        for (a,b) in zip(left,right) {
+                            if let x=termToNodeId[a], let y=termToNodeId[b] {
+                                premises.append(contentsOf: explainEquivalence(x,y))
+                            }
+                        }
+                    }
+                    let result = merge(nodeA: other, nodeB: node.id, reason: reason, premises: premises)
                     if case .conflict = result { return result }
                     pendingDeductions.append(TheoryDeduction(literal: reason, explanation: explainEquivalence(other, node.id)))
                     changed = true
@@ -187,65 +199,80 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
                 }
                 signatures[sig, default: [:]][sort] = node.id
             }
+            if !changed {
+                let (result, parityChanged) = closeBooleanParity()
+                if case .conflict = result {return result}
+                if case .unknown = result {return result}
+                changed=parityChanged
+            }
         }
-        return checkDisequalities()
+        return .consistent
     }
 
-    private func checkDisequalities() -> TheoryResult {
-        // Bool has two distinct values, even when used as the return sort of
-        // an uninterpreted function.
+    private func closeBooleanParity() -> (TheoryResult, Bool) {
         if let t = termToNodeId[.boolConst(true)], let f = termToNodeId[.boolConst(false)],
            find(t) == find(f) {
-            return .conflict(explanation: explainEquivalence(t, f))
+            return (.conflict(explanation: explainEquivalence(t, f)),false)
         }
         for (da, db, literal) in disequalities where find(da) == find(db) {
-            return .conflict(explanation: explainEquivalence(da, db) + [literal])
+            return (.conflict(explanation: explainEquivalence(da, db) + [literal]),false)
         }
-        // A Boolean disequality requires opposite truth values. Collapse
-        // equalities first, then two-color the remaining quotient graph.
-        // True and false are permanently opposite even without an explicit
-        // disequality in the trail. This refutes odd cycles, including those
-        // mediated by Boolean-returning functions and array selects.
-        var graph: [Int: [Int]] = [:]
-        var reasons: [Expr] = []
-        func addOpposite(_ a: Int, _ b: Int) {
-            graph[a, default: []].append(b)
-            graph[b, default: []].append(a)
+        // An edge between Boolean equivalence classes demands opposite
+        // values. All nodes of the same parity in a connected component
+        // are therefore equal; disconnected components are never chosen.
+        var graph: [Int: [(neighbor: Int, premises: [Expr])]] = [:]
+        func addOpposite(_ a: Int, _ b: Int, _ premises: [Expr]) {
+            graph[a,default:[]].append((b,premises))
+            graph[b,default:[]].append((a,premises))
         }
         for (a,b,literal) in disequalities where nodes[a].term.sort == .bool
                 && nodes[b].term.sort == .bool {
             let ra=find(a), rb=find(b)
-            addOpposite(ra,rb)
-            reasons.append(literal)
-            reasons.append(contentsOf: explainEquivalence(a,ra))
-            reasons.append(contentsOf: explainEquivalence(b,rb))
+            addOpposite(ra,rb,[literal]+explainEquivalence(a,ra)+explainEquivalence(b,rb))
         }
-        if let t=termToNodeId[.boolConst(true)], let f=termToNodeId[.boolConst(false)] {
-            let rt=find(t), rf=find(f)
-            addOpposite(rt,rf)
-            reasons.append(contentsOf: explainEquivalence(t,rt))
-            reasons.append(contentsOf: explainEquivalence(f,rf))
-        }
+        if graph.isEmpty {return (.consistent,false)}
+        // Intern both literals so an edge to only true still entails false,
+        // and vice versa. Their opposition is an unconditional theory axiom.
+        let t=intern(term:.boolConst(true)), f=intern(term:.boolConst(false))
+        let rt=find(t), rf=find(f)
+        if rt==rf {return (.conflict(explanation:explainEquivalence(t,f)),false)}
+        addOpposite(rt,rf,explainEquivalence(t,rt)+explainEquivalence(f,rf))
         var colors: [Int: Bool] = [:]
-        for start in graph.keys where colors[start] == nil {
+        var changed=false
+        for start in graph.keys.sorted() where colors[start]==nil {
             colors[start]=false
-            var queue=[start]
-            var next=0
+            var queue=[start], next=0
+            var premises:[Expr]=[]
+            var seenPremises=Set<Expr>()
             while next<queue.count {
                 let here=queue[next]
                 next+=1
                 let opposite = !colors[here]!
-                for neighbor in graph[here] ?? [] {
-                    if let color=colors[neighbor] {
-                        if color != opposite { return .conflict(explanation: reasons) }
-                    } else {
-                        colors[neighbor]=opposite
-                        queue.append(neighbor)
+                for edge in graph[here] ?? [] {
+                    for p in edge.premises where seenPremises.insert(p).inserted {premises.append(p)}
+                    if let color=colors[edge.neighbor] {
+                        if color != opposite {return (.conflict(explanation:premises),false)}
+                    }else{
+                        colors[edge.neighbor]=opposite
+                        queue.append(edge.neighbor)
                     }
                 }
             }
+            var representatives:[Bool:Int]=[:]
+            for node in queue {
+                let color=colors[node]!
+                if let representative=representatives[color] {
+                    if find(representative)==find(node) {continue}
+                    let literal=Expr.eq(nodes[representative].term,nodes[node].term)
+                    let result=merge(nodeA:representative,nodeB:node,reason:literal,premises:premises)
+                    if case .conflict=result {return (result,false)}
+                    if case .unknown=result {return (result,false)}
+                    pendingDeductions.append(TheoryDeduction(literal:literal,explanation:premises))
+                    changed=true
+                }else{representatives[color]=node}
+            }
         }
-        return .consistent
+        return (.consistent,changed)
     }
 
     private func signature(of nodeId: Int) -> ENodeSignature? {
@@ -273,7 +300,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
             for edge in proofAdj[u] ?? [] {
                 if !visited.contains(edge.target) {
                     visited.insert(edge.target)
-                    parentEdge[edge.target] = (u, edge.reason)
+                    parentEdge[edge.target] = (u, edge.premises)
                     queue.append(edge.target)
                 }
             }
@@ -282,7 +309,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         var result: [Expr] = []
         var curr = end
         while let edge = parentEdge[curr] {
-            result.append(edge.reason)
+            result.append(contentsOf: edge.premises)
             curr = edge.prev
         }
         return result
@@ -437,6 +464,10 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         }
         let rootA = find(idA)
         let rootB = find(idB)
+        if let t=termToNodeId[.boolConst(true)], let f=termToNodeId[.boolConst(false)] {
+            let rt=find(t), rf=find(f)
+            if rt != rf && ((rootA==rt && rootB==rf)||(rootA==rf && rootB==rt)) {return true}
+        }
         for (da, db, _) in disequalities {
             let rA = find(da)
             let rB = find(db)

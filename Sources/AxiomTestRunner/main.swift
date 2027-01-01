@@ -1762,6 +1762,64 @@ runner.suite("Boolean disequality parity") {
     }
 }
 
+runner.suite("Boolean parity congruence closure") {
+    runner.test("Even disequality paths force function arguments equal with asserted premises") {
+        let euf=EUFSolver()
+        let a=Expr.variable(name:"bool-path-a",sort:.bool)
+        let b=Expr.variable(name:"bool-path-b",sort:.bool)
+        let c=Expr.variable(name:"bool-path-c",sort:.bool)
+        let fa=Expr.apply(function:Symbol("bool-path-f"),arguments:[a],returnSort:.int)
+        let fc=Expr.apply(function:Symbol("bool-path-f"),arguments:[c],returnSort:.int)
+        let ab=Expr.not(.eq(a,b)), bc=Expr.not(.eq(b,c)), neq=Expr.not(.eq(fa,fc))
+        _=euf.assertLiteral(ab)
+        _=euf.assertLiteral(neq)
+        euf.pushScope()
+        _=euf.assertLiteral(bc)
+        if case let .conflict(explanation)=euf.checkConsistency() {
+            runner.expectTrue(explanation.contains(ab)&&explanation.contains(bc)&&explanation.contains(neq))
+            runner.expectTrue(explanation.allSatisfy{[ab,bc,neq].contains($0)},"Conflict must use asserted premises")
+        }else{runner.expectTrue(false,"Even Boolean path must refute unequal function applications")}
+        euf.popScope()
+        runner.expectEqual(euf.checkConsistency(),.consistent)
+        runner.expectFalse(euf.areEquivalent(a,c))
+        runner.expectFalse(euf.areEquivalent(fa,fc))
+    }
+    runner.test("Boolean constants anchor opposite parity without assigning disconnected components") {
+        let euf=EUFSolver()
+        let a=Expr.variable(name:"anchored-a",sort:.bool)
+        let b=Expr.variable(name:"disconnected-b",sort:.bool)
+        let c=Expr.variable(name:"disconnected-c",sort:.bool)
+        let f=Expr.boolConst(false), t=Expr.boolConst(true)
+        _=euf.assertLiteral(.not(.eq(b,c)))
+        euf.pushScope()
+        _=euf.assertLiteral(.not(.eq(a,t)))
+        runner.expectEqual(euf.checkConsistency(),.consistent)
+        runner.expectTrue(euf.areEquivalent(a,f))
+        runner.expectTrue(euf.areDisequal(a,t))
+        runner.expectFalse(euf.areEquivalent(b,t))
+        runner.expectFalse(euf.areEquivalent(b,f))
+        runner.expectFalse(euf.areEquivalent(c,t))
+        runner.expectFalse(euf.areEquivalent(c,f))
+        euf.popScope()
+        runner.expectFalse(euf.areEquivalent(a,f))
+        runner.expectEqual(euf.checkConsistency(),.consistent)
+    }
+    runner.test("Even Boolean array index paths share reads") {
+        let ax=ArraySolver()
+        let s=Sort.array(index:.bool,element:.int)
+        let arr=Expr.variable(name:"bool-array-path",sort:s)
+        let a=Expr.variable(name:"index-a",sort:.bool)
+        let b=Expr.variable(name:"index-b",sort:.bool)
+        let c=Expr.variable(name:"index-c",sort:.bool)
+        _=ax.assertLiteral(.not(.eq(a,b)))
+        _=ax.assertLiteral(.not(.eq(b,c)))
+        _=ax.assertLiteral(.not(.eq(.select(array:arr,index:a),.select(array:arr,index:c))))
+        if case .conflict=ax.checkConsistency(){}else{
+            runner.expectTrue(false,"Equivalent Boolean positions cannot have different values")
+        }
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)
