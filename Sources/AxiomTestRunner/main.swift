@@ -1856,6 +1856,16 @@ runner.suite("Finite Boolean argument congruence") {
         runner.expectEqual(euf.checkConsistency(),.consistent)
         for a in args {runner.expectFalse(euf.areEquivalent(a,.boolConst(true)))}
     }
+    runner.test("Over-budget finite Boolean argument search cannot certify satisfiability") {
+        let euf=EUFSolver()
+        let u=Sort.uninterpreted(name:"finite-budget-output",arity:0)
+        for i in 0..<13 {
+            let a=Expr.variable(name:Symbol("finite-budget-\(i)"),sort:.bool)
+            let fa=Expr.apply(function:Symbol("finite-budget-f"),arguments:[a],returnSort:u)
+            _=euf.assertLiteral(.eq(fa,fa))
+        }
+        runner.expectEqual(euf.checkConsistency(),.unknown)
+    }
     runner.test("Boolean-valued applications participate in finite-domain closure") {
         let euf=EUFSolver()
         let u=Sort.uninterpreted(name:"finite-nested-output",arity:0)
