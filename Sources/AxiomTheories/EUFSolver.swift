@@ -64,7 +64,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
     // Scope undo trail for backtracking
     private struct UndoStep: Sendable {
         enum Kind {
-            case union(rootPushed: Int, oldParent: Int, oldRank: Int)
+            case union(rootPushed: Int, oldParent: Int, newRoot: Int, oldRank: Int)
             case addNode(nodeId: Int, term: Expr)
             case addSig(sig: ENodeSignature)
             case addParent(childNodeId: Int, parentNodeId: Int)
@@ -151,7 +151,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         // Record proof edge for conflict explanations
         proofAdj[nodeA, default: []].append((nodeB, reason))
         proofAdj[nodeB, default: []].append((nodeA, reason))
-        undoTrail.append(UndoStep(kind: .union(rootPushed: subRoot, oldParent: subRoot, oldRank: oldRank)))
+        undoTrail.append(UndoStep(kind: .union(rootPushed: subRoot, oldParent: subRoot, newRoot: newRoot, oldRank: oldRank)))
         undoTrail.append(UndoStep(kind: .addProofEdge(a: nodeA, b: nodeB)))
 
         // Check if any asserted disequality is violated
@@ -162,27 +162,45 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
             }
         }
 
-        // Propagate congruences along parent applications
-        let parentsA = nodes[rootA].parents
-        let parentsB = nodes[rootB].parents
+        return .consistent
+    }
 
-        for pA in parentsA {
-            guard let sigA = signature(of: pA) else { continue }
-            for pB in parentsB {
-                guard pA != pB else { continue }
-                guard let sigB = signature(of: pB) else { continue }
-                if sigA == sigB {
-                    // Congruence rule: f(x1..xn) == f(y1..yn) if x_i == y_i
-                    let congReason = Expr.eq(nodes[pA].term, nodes[pB].term)
-                    let res = merge(nodeA: pA, nodeB: pB, reason: congReason)
-                    if case .conflict = res {
-                        return res
-                    }
-                    pendingDeductions.append(TheoryDeduction(literal: congReason, explanation: explainEquivalence(pA, pB)))
+    /// Rebuild signatures from current representatives until a fixed point.
+    /// This also catches applications registered after their arguments were merged,
+    /// and parents of classes merged earlier in a longer equivalence chain.
+    private func closeCongruences() -> TheoryResult {
+        var changed = true
+        while changed {
+            changed = false
+            var signatures: [ENodeSignature: [Sort: Int]] = [:]
+            for node in nodes {
+                guard let sig = signature(of: node.id) else { continue }
+                let sort = node.term.sort
+                if let other = signatures[sig]?[sort] {
+                    if find(other) == find(node.id) { continue }
+                    let reason = Expr.eq(nodes[other].term, node.term)
+                    let result = merge(nodeA: other, nodeB: node.id, reason: reason)
+                    if case .conflict = result { return result }
+                    pendingDeductions.append(TheoryDeduction(literal: reason, explanation: explainEquivalence(other, node.id)))
+                    changed = true
+                    break  // representatives may have changed; rebuild the table
                 }
+                signatures[sig, default: [:]][sort] = node.id
             }
         }
+        return checkDisequalities()
+    }
 
+    private func checkDisequalities() -> TheoryResult {
+        // Bool has two distinct values, even when used as the return sort of
+        // an uninterpreted function.
+        if let t = termToNodeId[.boolConst(true)], let f = termToNodeId[.boolConst(false)],
+           find(t) == find(f) {
+            return .conflict(explanation: explainEquivalence(t, f))
+        }
+        for (da, db, literal) in disequalities where find(da) == find(db) {
+            return .conflict(explanation: explainEquivalence(da, db) + [literal])
+        }
         return .consistent
     }
 
@@ -237,9 +255,9 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         while undoTrail.count > limit {
             let step = undoTrail.removeLast()
             switch step.kind {
-            case let .union(rootPushed, oldParent, oldRank):
+            case let .union(rootPushed, oldParent, newRoot, oldRank):
                 parent[rootPushed] = oldParent
-                rank[parent[rootPushed]] = oldRank
+                rank[newRoot] = oldRank
             case let .addProofEdge(a, b):
                 if var listA = proofAdj[a], !listA.isEmpty {
                     listA.removeLast()
@@ -266,6 +284,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
                 _ = disequalities.popLast()
             }
         }
+        pendingDeductions.removeAll(keepingCapacity: true)
     }
 
     public func reset() {
@@ -286,36 +305,43 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         case let .eq(lhs, rhs):
             let idA = intern(term: lhs)
             let idB = intern(term: rhs)
-            return merge(nodeA: idA, nodeB: idB, reason: literal)
+            let result = merge(nodeA: idA, nodeB: idB, reason: literal)
+            if case .conflict = result { return result }
 
         case let .not(inner):
             if case let .eq(lhs, rhs) = inner {
                 let idA = intern(term: lhs)
                 let idB = intern(term: rhs)
-                if find(idA) == find(idB) {
-                    // Immediate conflict: asserting a != b when a == b
-                    let expl = explainEquivalence(idA, idB) + [literal]
-                    return .conflict(explanation: expl)
-                }
                 disequalities.append((idA, idB, literal))
                 undoTrail.append(UndoStep(kind: .addDisequality))
-                return .consistent
+            } else if isBooleanTerm(inner) {
+                let id = intern(term: inner)
+                let truth = intern(term: .boolConst(false))
+                let result = merge(nodeA: id, nodeB: truth, reason: literal)
+                if case .conflict = result { return result }
             }
-            return .consistent
 
         default:
-            return .consistent
+            if isBooleanTerm(literal) {
+                let id = intern(term: literal)
+                let truth = intern(term: .boolConst(true))
+                let result = merge(nodeA: id, nodeB: truth, reason: literal)
+                if case .conflict = result { return result }
+            }
+        }
+        return closeCongruences()
+    }
+
+    private func isBooleanTerm(_ term: Expr) -> Bool {
+        guard term.sort == .bool else { return false }
+        switch term {
+        case .apply, .variable, .boolConst: return true
+        default: return false
         }
     }
 
     public func checkConsistency() -> TheoryResult {
-        for (da, db, deqExpr) in disequalities {
-            if find(da) == find(db) {
-                let expl = explainEquivalence(da, db) + [deqExpr]
-                return .conflict(explanation: expl)
-            }
-        }
-        return .consistent
+        return closeCongruences()
     }
 
     public func propagateDeductions() -> [TheoryDeduction] {
