@@ -28,11 +28,24 @@ public struct RegressionTestSuite {
                     ([p, q, .distinct([p, q])], .unsat),
                     ([.distinct([p, q, .boolConst(true)])], .unsat),
                 ]
-                for (formulas, expected) in cases {
+                var actual: [SMTResult] = []
+                for (formulas, _) in cases {
                     let solver = SMTSolver()
                     for formula in formulas { _ = solver.assert(formula) }
-                    runner.expectEqual(solver.check(), expected)
+                    actual.append(solver.check())
                 }
+                let witness = SMTSolver()
+                _ = witness.assert(.or([p, q]))
+                _ = witness.assert(.not(q))
+                let witnessResult = witness.check()
+                let witnessP = witness.getModel()?.evaluate(p)
+                let witnessQ = witness.getModel()?.evaluate(q)
+                print("Boolean truth results:", actual, "witness:", witnessResult,
+                      String(describing: witnessP), String(describing: witnessQ))
+                runner.expectEqual(actual, cases.map { $0.1 })
+                runner.expectEqual(witnessResult, .sat)
+                runner.expectEqual(witnessP, .boolConst(true))
+                runner.expectEqual(witnessQ, .boolConst(false))
             }
 
             runner.test("Boolean model uses real propositional indices across scopes and assumptions") {
