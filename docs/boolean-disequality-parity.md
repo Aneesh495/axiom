@@ -1,0 +1,7 @@
+# Boolean disequality parity in congruence closure
+
+A Boolean-valued EUF term has exactly two possible values. After the equality engine has merged equivalent terms, every remaining Boolean disequality is an undirected edge between equivalence classes, imposing opposite values. A virtual edge between the true and false classes expresses their semantic distinction. A self-loop or odd cycle cannot be two-colored, so the current literal set is inconsistent. The test is a necessary consistency condition; a successful coloring alone does not prove a complete model for arbitrary interacting functions or other finite sorts.
+
+The check is reconstructed from current union-find representatives and currently asserted disequalities after each congruence closure. No color or derived edge survives push/pop. The conflict explanation includes asserted Boolean disequalities and the equality paths joining their endpoints to the quotient representatives; the true/false edge itself is a theory axiom. The adjacency walk is linear in the number of Boolean edges and participating representatives, apart from union-find and proof-path reconstruction. It avoids a general finite-domain search. This is not a completeness claim for arbitrary bit-vector, nested-array, or cross-theory reasoning.
+
+Native tests cover odd/even rings from 3–10 nodes, anchor conflicts, a symbolic Boolean array-index case and scope rollback.
