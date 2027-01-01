@@ -44,6 +44,7 @@ public final class SMTSolver: @unchecked Sendable {
     // Cached results
     private var lastResult: SMTResult = .unknown
     private var cachedModel: SMTModel?
+    private var lastCheckContainsArrays = false
 
     // Incremental scope checkpoints
     private struct ScopeState {
@@ -150,6 +151,9 @@ public final class SMTSolver: @unchecked Sendable {
         atomToPropVar.removeAll(keepingCapacity: true)
         propVarToAtom.removeAll(keepingCapacity: true)
         let allFormulas = flattenConjunctions(assertedFormulas + assumptions)
+        lastCheckContainsArrays = allFormulas.contains(where: containsArrayTerm)
+        let incompleteArrayCombination = lastCheckContainsArrays &&
+            allFormulas.contains(where: outsideObservedArrayFragment)
         guard !allFormulas.isEmpty else {
             lastResult = .sat
             synthesizeModel()
@@ -189,7 +193,7 @@ public final class SMTSolver: @unchecked Sendable {
                 return .unsat
             }
 
-            if assertionUnknown || noRes == .unknown {
+            if assertionUnknown || noRes == .unknown || incompleteArrayCombination {
                 nelsonOppen.popScope()
                 lastResult = .unknown
                 return .unknown
@@ -248,7 +252,7 @@ public final class SMTSolver: @unchecked Sendable {
                 }
 
                 if !conflictOccurred {
-                    if theoryUnknown {
+                    if theoryUnknown || incompleteArrayCombination {
                         // An unresolved arrangement is not a conflict lemma.
                         // Conservatively return unknown rather than prune it.
                         nelsonOppen.popScope()
@@ -276,7 +280,7 @@ public final class SMTSolver: @unchecked Sendable {
     // MARK: - Model and Proof Inspection
 
     public func getModel() -> SMTModel? {
-        if lastResult == .sat {
+        if lastResult == .sat && !lastCheckContainsArrays {
             if cachedModel == nil {
                 synthesizeModel()
             }
@@ -336,7 +340,29 @@ public final class SMTSolver: @unchecked Sendable {
         return true
     }
 
+    private func containsArrayTerm(_ expr: Expr) -> Bool {
+        if case .array = expr.sort { return true }
+        return expr.subterms.contains(where: containsArrayTerm)
+    }
+
+    // The original-literal routing establishes the observed ground
+    // single-dimensional uninterpreted index/element fragment. Other
+    // combinations are a relaxation: refutations are useful, but an
+    // apparently consistent local state is not a complete model.
+    private func outsideObservedArrayFragment(_ expr: Expr) -> Bool {
+        if case .array(let index, let element) = expr.sort {
+            if case .uninterpreted = index, case .uninterpreted = element {} else { return true }
+        }
+        if expr.sort.isInteger || expr.sort.isReal || expr.sort.isBitVector { return true }
+        switch expr {
+        case .constArray, .forall, .exists, .apply, .ite: return true
+        default: break
+        }
+        return expr.subterms.contains(where: outsideObservedArrayFragment)
+    }
+
     private func synthesizeModel(formulas: [Expr]? = nil) {
+        guard !lastCheckContainsArrays else { return }
         var allVars = Set<Expr>()
         for f in formulas ?? assertedFormulas {
             collectVariables(f, into: &allVars)
