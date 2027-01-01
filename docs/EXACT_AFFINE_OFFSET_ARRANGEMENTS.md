@@ -1,0 +1,7 @@
+# Exact affine offset sharing
+
+An equality of supported unit-coefficient numeric terms a + c = b + d gives an edge b = a + (c − d). Offsets are exact rational numbers, including integer constants, and reverse edges have negated offset. Traversing a connected component assigns potentials relative to an arbitrary origin. Two paths to the same term with inconsistent potentials prove an arithmetic contradiction. Identical potentials force equality; unequal potentials force disequality. These consequences apply to the original numeric terms, not to unrelated chosen arithmetic-model values.
+
+The bounded exchange is limited to 128 vertices. It accepts numeric variables, uninterpreted applications, and array selections with unit coefficient and literal additive offsets. Products, multiple nonconstant atoms, subtraction of nonconstant terms, and unsupported expressions are not reduced to this graph. The existing strict-order and distinct-literal exchange remains. An unresolved joint arithmetic/EUF model still yields UNKNOWN, not SAT.
+
+For a unary Boolean-indexed numeric function, the chain f(a)+1=f(b), f(b)+1=f(c) implies three distinct outputs. The finite domain has only two possible inputs; EUF therefore proves UNSAT. The regression previously returned UNKNOWN. Additional controls cover exact rational and reversed offsets, a zero-total path that must not imply disequality, contradiction, and scoped backtracking. Complexity is O(V+E+V²) rational operations, plus theory propagation; exact integer bit complexity depends on operand sizes.
