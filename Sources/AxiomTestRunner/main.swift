@@ -1714,6 +1714,54 @@ runner.suite("Finite index array extensionality") {
     }
 }
 
+runner.suite("Boolean disequality parity") {
+    runner.test("Pairwise Boolean disequality cannot create a third index") {
+        let a = Expr.variable(name:"boolean-cycle-a",sort:.bool)
+        let b = Expr.variable(name:"boolean-cycle-b",sort:.bool)
+        let c = Expr.variable(name:"boolean-cycle-c",sort:.bool)
+        let s = Sort.array(index:.bool,element:.int)
+        let arr = Expr.variable(name:"boolean-cycle-array",sort:s)
+        let ax = ArraySolver()
+        _ = ax.assertLiteral(.eq(.select(array:arr,index:a),.intConst(1)))
+        _ = ax.assertLiteral(.eq(.select(array:arr,index:b),.intConst(2)))
+        _ = ax.assertLiteral(.eq(.select(array:arr,index:c),.intConst(3)))
+        _ = ax.assertLiteral(.not(.eq(a,b)))
+        _ = ax.assertLiteral(.not(.eq(b,c)))
+        ax.pushScope()
+        _ = ax.assertLiteral(.not(.eq(c,a)))
+        if case .conflict = ax.checkConsistency() {} else {
+            runner.expectTrue(false,"Three mutually distinct Boolean indices are impossible")
+        }
+        ax.popScope()
+        runner.expectEqual(ax.checkConsistency(),.consistent)
+    }
+    runner.test("Odd and even disequality rings respect scope and Boolean constants") {
+        for count in 3...10 {
+            let solver=EUFSolver()
+            let vars=(0..<count).map { Expr.variable(name:"parity-ring-\($0)",sort:.bool) }
+            for i in 0..<(count-1) { _=solver.assertLiteral(.not(.eq(vars[i],vars[i+1]))) }
+            _=solver.assertLiteral(.eq(vars[0],.boolConst(false)))
+            solver.pushScope()
+            _=solver.assertLiteral(.not(.eq(vars[count-1],vars[0])))
+            if count%2 == 1 {
+                if case .conflict=solver.checkConsistency() {} else {
+                    runner.expectTrue(false,"Odd Boolean disequality cycle")
+                }
+            } else { runner.expectEqual(solver.checkConsistency(),.consistent) }
+            solver.popScope()
+            runner.expectEqual(solver.checkConsistency(),.consistent)
+            solver.pushScope()
+            let end = Expr.boolConst(count%2 == 0 ? false : true)
+            _=solver.assertLiteral(.eq(vars[count-1],end))
+            if case .conflict=solver.checkConsistency() {} else {
+                runner.expectTrue(false,"Anchored parity forbids wrong endpoint")
+            }
+            solver.popScope()
+            runner.expectEqual(solver.checkConsistency(),.consistent)
+        }
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)
