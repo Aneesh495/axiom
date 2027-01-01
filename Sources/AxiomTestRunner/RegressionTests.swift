@@ -68,6 +68,46 @@ public struct RegressionTestSuite {
             }
         }
 
+        runner.suite("Ground predicate congruence") {
+            runner.test("Boolean predicate assignments respect argument equivalence") {
+                let u = Sort.uninterpreted(name: Symbol("PredicateDomain"), arity: 0)
+                let x = Expr.variable("pred_x", u), y = Expr.variable("pred_y", u), z = Expr.variable("pred_z", u)
+                let symbol = Symbol("predicate")
+                let px = Expr.apply(function: symbol, arguments: [x], returnSort: .bool)
+                let py = Expr.apply(function: symbol, arguments: [y], returnSort: .bool)
+                let pz = Expr.apply(function: symbol, arguments: [z], returnSort: .bool)
+                let q = Expr.variable("switch_pred", .bool)
+                let cases: [([Expr], SMTResult)] = [
+                    ([px, .not(px)], .unsat),
+                    ([.eq(x,y), px, .not(py)], .unsat),
+                    ([px, .not(py), .eq(x,y)], .unsat),
+                    ([.eq(x,y), .eq(y,z), px, .not(pz)], .unsat),
+                    ([.not(.eq(x,y)), px, .not(py)], .sat),
+                    ([.eq(x,y), px, py], .sat),
+                    ([.eq(x,y), .or([px,q]), .not(q), .not(py)], .unsat),
+                    ([.eq(x,y), .or([px,q]), .not(py)], .sat),
+                ]
+                let actual = cases.map { formulas, _ in
+                    let solver = SMTSolver()
+                    for formula in formulas { _ = solver.assert(formula) }
+                    return solver.check()
+                }
+                let solver = SMTSolver()
+                _ = solver.assert(px)
+                solver.push()
+                _ = solver.assert(.eq(x,y))
+                _ = solver.assert(.not(py))
+                let inner = solver.check()
+                solver.pop()
+                let outer = solver.check()
+                let assumed = solver.check(assumptions: [.not(px)])
+                let recovered = solver.check()
+                print("Ground predicate results:", actual, "scope:", inner, outer, assumed, recovered)
+                runner.expectEqual(actual, cases.map { $0.1 })
+                runner.expectEqual([inner,outer,assumed,recovered], [.unsat,.sat,.unsat,.sat])
+            }
+        }
+
         runner.suite("Rolling numerical sums") {
             runner.test("Ring buffer recovers small finite sums after large values leave") {
                 var singleton = RingBuffer<Double>(capacity: 1)
