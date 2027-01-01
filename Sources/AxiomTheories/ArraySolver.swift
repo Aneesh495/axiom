@@ -235,7 +235,7 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
                     } else {
                         unresolved.append((eq,neq,row1,row2,base))
                     }
-                    if derived.count!=oldCount { changed=true }
+                    if derived.count != oldCount { changed=true }
                 }
             }
             let res=euf.checkConsistency()
