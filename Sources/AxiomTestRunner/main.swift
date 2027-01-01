@@ -1820,6 +1820,63 @@ runner.suite("Boolean parity congruence closure") {
     }
 }
 
+
+runner.suite("Finite Boolean argument congruence") {
+    runner.test("Three distinct outputs cannot be produced by one unary Boolean function") {
+        let euf=EUFSolver()
+        let u=Sort.uninterpreted(name:"finite-bool-output",arity:0)
+        let args=(0..<3).map{Expr.variable(name:Symbol("finite-bool-\($0)"),sort:.bool)}
+        let results=args.map{Expr.apply(function:Symbol("finite-f"),arguments:[$0],returnSort:u)}
+        let ab=Expr.not(.eq(results[0],results[1]))
+        let ac=Expr.not(.eq(results[0],results[2]))
+        let bc=Expr.not(.eq(results[1],results[2]))
+        _=euf.assertLiteral(ab)
+        _=euf.assertLiteral(ac)
+        runner.expectEqual(euf.checkConsistency(),.consistent)
+        euf.pushScope()
+        _=euf.assertLiteral(bc)
+        if case let .conflict(explanation)=euf.checkConsistency(){
+            runner.expectTrue(explanation.contains(ab)&&explanation.contains(ac)&&explanation.contains(bc))
+            runner.expectTrue(explanation.allSatisfy{[ab,ac,bc].contains($0)},"Only asserted premises")
+        }else{runner.expectTrue(false,"Unary Boolean function cannot have three distinct outputs")}
+        euf.popScope()
+        runner.expectEqual(euf.checkConsistency(),.consistent)
+        runner.expectFalse(euf.areEquivalent(args[1],args[2]),"A witness must not leak speculative equalities")
+        let smt=SMTSolver()
+        smt.assert(ab); smt.assert(ac); smt.assert(bc)
+        runner.expectEqual(smt.check(),.unsat)
+    }
+    runner.test("Boolean tuple domains retain four distinct realizable outputs") {
+        let euf=EUFSolver()
+        let u=Sort.uninterpreted(name:"finite-tuple-output",arity:0)
+        let args=(0..<4).map{Expr.variable(name:Symbol("finite-tuple-\($0)"),sort:.bool)}
+        let results=(0..<4).map{i in Expr.apply(function:Symbol("finite-pair"),
+            arguments:[args[i],args[(i+1)%4]],returnSort:u)}
+        _=euf.assertLiteral(.distinct(results))
+        runner.expectEqual(euf.checkConsistency(),.consistent)
+        for a in args {runner.expectFalse(euf.areEquivalent(a,.boolConst(true)))}
+    }
+    runner.test("Over-budget finite Boolean argument search cannot certify satisfiability") {
+        let euf=EUFSolver()
+        let u=Sort.uninterpreted(name:"finite-budget-output",arity:0)
+        for i in 0..<13 {
+            let a=Expr.variable(name:Symbol("finite-budget-\(i)"),sort:.bool)
+            let fa=Expr.apply(function:Symbol("finite-budget-f"),arguments:[a],returnSort:u)
+            _=euf.assertLiteral(.eq(fa,fa))
+        }
+        runner.expectEqual(euf.checkConsistency(),.unknown)
+    }
+    runner.test("Boolean-valued applications participate in finite-domain closure") {
+        let euf=EUFSolver()
+        let u=Sort.uninterpreted(name:"finite-nested-output",arity:0)
+        let args=(0..<3).map{Expr.variable(name:Symbol("finite-nested-\($0)"),sort:.bool)}
+        let inner=args.map{Expr.apply(function:Symbol("finite-g"),arguments:[$0],returnSort:.bool)}
+        let outer=inner.map{Expr.apply(function:Symbol("finite-h"),arguments:[$0],returnSort:u)}
+        _=euf.assertLiteral(.distinct(outer))
+        if case .conflict=euf.checkConsistency(){}else{runner.expectTrue(false,"Nested Boolean output domain")}
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)

@@ -435,8 +435,90 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         }
     }
 
+    /// A Boolean argument is a two-element domain, not an infinite
+    /// uninterpreted sort. Parity closure proves equalities common to all
+    /// valuations, but a remaining disconnected component needs a witness.
+    /// Search a bounded finite set without merging speculative classes in
+    /// the persistent graph or adding speculative proof premises.
+    private func checkFiniteBooleanArguments() -> TheoryResult {
+        let usesBooleanArguments = nodes.contains { node in
+            guard case let .apply(_, arguments, _) = node.term else { return false }
+            return arguments.contains { $0.sort == .bool }
+        }
+        if !usesBooleanArguments { return .consistent }
+
+        let count = nodes.count
+        let trueRoot = termToNodeId[.boolConst(true)].map {find($0)} ?? count
+        let falseRoot = termToNodeId[.boolConst(false)].map {find($0)} ?? count+1
+        let representatives = nodes.map { find($0.id) }
+        let free = Set(nodes.filter { $0.term.sort == .bool }.map { representatives[$0.id] })
+            .filter { $0 != trueRoot && $0 != falseRoot }.sorted()
+        // A cap is a deliberate incompleteness boundary; never interpret
+        // an unexplored valuation as a satisfactory theory assignment.
+        guard free.count <= 12 && count <= 2048 else { return .unknown }
+        var budget = 500_000
+        for valuation in 0..<(1 << free.count) {
+            var local = representatives + [count,count+1]
+            func root(_ id: Int) -> Int {
+                var i=id
+                while local[i] != i { i=local[i] }
+                return i
+            }
+            @discardableResult
+            func unite(_ a: Int,_ b: Int) -> Bool {
+                let x=root(a), y=root(b)
+                if x==y {return false}
+                local[y]=x
+                return true
+            }
+            for (bit, r) in free.enumerated() {
+                unite(r, ((valuation >> bit) & 1)==0 ? falseRoot:trueRoot)
+            }
+            func contradiction() -> Bool {
+                if root(trueRoot)==root(falseRoot) {return true}
+                return disequalities.contains { root($0.0)==root($0.1) }
+            }
+            if contradiction(){continue}
+            var changed=true
+            while changed {
+                budget -= count + disequalities.count + 1
+                if budget < 0 {return .unknown}
+                changed=false
+                var signatures:[ENodeSignature:[Sort:Int]]=[:]
+                for node in nodes {
+                    guard case let .apply(symbol,args,_) = node.term else {continue}
+                    let argIds=args.compactMap{termToNodeId[$0]}
+                    if argIds.count != args.count {return .unknown}
+                    let key=ENodeSignature(symbol:symbol,argClasses:argIds.map{root($0)})
+                    let sort=node.term.sort
+                    if let other=signatures[key]?[sort] {
+                        if unite(other,node.id){changed=true}
+                    }else{signatures[key,default:[:]][sort]=node.id}
+                }
+                if contradiction(){break}
+            }
+            if !contradiction() {return .consistent}
+        }
+        // Every complete valuation conflicts. The conjunction of all current
+        // asserted proof premises suffices; branch choices are not premises.
+        var seen=Set<Expr>(), premises:[Expr]=[]
+        for (_,_,literal) in disequalities where seen.insert(literal).inserted {
+            premises.append(literal)
+        }
+        for id in proofAdj.keys.sorted() {
+            for edge in proofAdj[id] ?? [] {
+                for premise in edge.premises where seen.insert(premise).inserted {
+                    premises.append(premise)
+                }
+            }
+        }
+        return .conflict(explanation:premises)
+    }
+
     public func checkConsistency() -> TheoryResult {
-        return closeCongruences()
+        let result=closeCongruences()
+        if case .consistent=result {return checkFiniteBooleanArguments()}
+        return result
     }
 
     public func propagateDeductions() -> [TheoryDeduction] {
