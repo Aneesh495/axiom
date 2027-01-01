@@ -1628,6 +1628,46 @@ runner.suite("Bounded exact polyhedral projection growth") {
     }
 }
 
+
+runner.suite("Scoped extensional witness reuse") {
+    runner.test("Repeated array checks retain one witness per active literal") {
+        let ax = ArraySolver()
+        let arrSort = Sort.array(index: .int, element: .int)
+        let a = Expr.variable(name: "repeat-array-a", sort: arrSort)
+        let b = Expr.variable(name: "repeat-array-b", sort: arrSort)
+        let c = Expr.variable(name: "repeat-array-c", sort: arrSort)
+        let ab = Expr.not(.eq(a,b))
+        _ = ax.assertLiteral(ab)
+        _ = ax.assertLiteral(ab)
+        for _ in 0..<40 { runner.expectEqual(ax.checkConsistency(), .consistent) }
+        print("array witnesses after 40 unchanged checks: \(ax.extensionalWitnessCount)")
+        runner.expectEqual(ax.extensionalWitnessCount, 1)
+        ax.pushScope()
+        _ = ax.assertLiteral(.not(.eq(b,c)))
+        for _ in 0..<8 { runner.expectEqual(ax.checkConsistency(), .consistent) }
+        runner.expectEqual(ax.extensionalWitnessCount, 2)
+        ax.pushScope()
+        _ = ax.assertLiteral(.eq(a,b))
+        if case .conflict = ax.checkConsistency() {} else {
+            runner.expectTrue(false, "Reused witness must not hide a scoped contradiction")
+        }
+        ax.popScope()
+        runner.expectEqual(ax.checkConsistency(), .consistent)
+        runner.expectEqual(ax.extensionalWitnessCount, 2)
+        ax.popScope()
+        runner.expectEqual(ax.checkConsistency(), .consistent)
+        runner.expectEqual(ax.extensionalWitnessCount, 1)
+        ax.pushScope()
+        _ = ax.assertLiteral(.not(.eq(b,c)))
+        runner.expectEqual(ax.checkConsistency(), .consistent)
+        runner.expectEqual(ax.extensionalWitnessCount, 2)
+        ax.popScope()
+        ax.reset()
+        runner.expectEqual(ax.extensionalWitnessCount, 0)
+        runner.expectEqual(ax.checkConsistency(), .consistent)
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)

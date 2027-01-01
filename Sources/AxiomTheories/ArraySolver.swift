@@ -30,6 +30,8 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
 
     // Fresh Skolem index counter for extensionality
     private var skolemCounter: Int = 0
+    /// Number of extensional witnesses allocated in the active scope.
+    public var extensionalWitnessCount: Int { skolemCounter }
 
     // Scope management
     private struct ScopeSnapshot {
