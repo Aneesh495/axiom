@@ -30,12 +30,13 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
 
     // Fresh Skolem index counter for extensionality
     private var skolemCounter: Int = 0
+    /// Number of extensional witnesses allocated in the active scope.
+    public var extensionalWitnessCount: Int { witnesses.count }
+    private var witnesses: [Expr: Expr] = [:]
 
     // Scope management
     private struct ScopeSnapshot {
-        let selectCount: Int
-        let storeCount: Int
-        let diseqCount: Int
+        let witnesses: [Expr: Expr]
         let skolemCount: Int
     }
     private var scopeSnapshots: [ScopeSnapshot] = []
@@ -51,9 +52,7 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
         trail.pushScope()
         euf.pushScope()
         scopeSnapshots.append(ScopeSnapshot(
-            selectCount: selectTerms.count,
-            storeCount: storeTerms.count,
-            diseqCount: arrayDisequalities.count,
+            witnesses: witnesses,
             skolemCount: skolemCounter
         ))
     }
@@ -63,6 +62,7 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
         euf.popScope()
         if let snap = scopeSnapshots.popLast() {
             skolemCounter = snap.skolemCount
+            witnesses = snap.witnesses
         }
         // Rebuild term collections from trail
         rebuildFromTrail()
@@ -76,6 +76,7 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
         selectTerms.removeAll(keepingCapacity: true)
         storeTerms.removeAll(keepingCapacity: true)
         arrayDisequalities.removeAll(keepingCapacity: true)
+        witnesses.removeAll(keepingCapacity: true)
         scopeSnapshots.removeAll(keepingCapacity: true)
         skolemCounter = 0
         isConflicted = false
@@ -137,17 +138,27 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
                 return .conflict(explanation: conflictExplanation)
             }
 
-            // Fresh Skolem witness index k
+            // A single fresh witness suffices for each active disequality.
+            // Scope snapshots track exactly which witness facts the EUF
+            // trail retains. Recollect selects after a pop even when the
+            // extensional disequality assertion itself is already present.
             guard case let .array(indexSort, _) = lhs.sort else { continue }
-            skolemCounter += 1
-            let skolemName = SymbolPool.shared.fresh("ax_skolem_\(skolemCounter)")
-            let skolemIndex = Expr.variable(name: skolemName, sort: indexSort)
+            let existing = witnesses[diseq.originalExpr]
+            let skolemIndex: Expr
+            if let existing = existing {
+                skolemIndex = existing
+            } else {
+                skolemCounter += 1
+                let skolemName = SymbolPool.shared.fresh("ax_skolem_\(skolemCounter)")
+                skolemIndex = Expr.variable(name: skolemName, sort: indexSort)
+            }
 
             let selA = Expr.select(array: lhs, index: skolemIndex)
             let selB = Expr.select(array: rhs, index: skolemIndex)
             selectTerms.insert(selA)
             selectTerms.insert(selB)
 
+            if existing != nil { continue }
             let selDiseq = Expr.not(.eq(selA, selB))
             let selRes = euf.assertLiteral(lowerToEUF(selDiseq))
             if case .conflict = selRes {
@@ -155,6 +166,8 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
                 conflictExplanation = [diseq.originalExpr]
                 return .conflict(explanation: conflictExplanation)
             }
+            if case .unknown = selRes { return .unknown }
+            witnesses[diseq.originalExpr] = skolemIndex
         }
 
         // 3. Instantiate McCarthy Read-Over-Write (ROW) axioms recursively
