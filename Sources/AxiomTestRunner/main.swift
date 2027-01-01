@@ -1878,6 +1878,22 @@ runner.suite("Finite Boolean argument congruence") {
 }
 
 runner.suite("Finite Boolean functions across arithmetic theories") {
+    runner.test("Negated bounds and reversed strict comparisons share disequalities") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("reverse-bool-\($0)"),sort:.bool) }
+        let values=args.map { Expr.apply(function:Symbol("reverse-f"),arguments:[$0],returnSort:.real) }
+        solver.assert(.not(.ge(values[0],values[1])))
+        solver.assert(.gt(values[2],values[1]))
+        runner.expectEqual(solver.check(),.unsat)
+        solver.reset()
+        solver.assert(.le(values[0],values[1]))
+        runner.expectEqual(solver.check(),.unknown)
+        solver.reset()
+        let a=Expr.variable(name:"ordered-real-a",sort:.real)
+        let b=Expr.variable(name:"ordered-real-b",sort:.real)
+        solver.assert(.lt(a,b))
+        runner.expectEqual(solver.check(),.sat)
+    }
     runner.test("Strictly ordered integer outputs cannot have three Boolean inputs") {
         let solver=SMTSolver()
         let args=(0..<3).map { Expr.variable(name:Symbol("ordered-bool-\($0)"),sort:.bool) }
@@ -1885,11 +1901,11 @@ runner.suite("Finite Boolean functions across arithmetic theories") {
         solver.assert(.lt(values[0],values[1]))
         solver.push()
         solver.assert(.lt(values[1],values[2]))
-        runner.expectTrue(solver.check() != .sat,"Three strictly ordered outputs of a unary Boolean function have no model")
+        runner.expectEqual(solver.check(),.unsat)
         solver.pop()
-        runner.expectTrue(solver.check() != .unsat,"Two ordered outputs are feasible")
+        runner.expectEqual(solver.check(),.unknown)
         solver.assert(.eq(args[0],args[1]))
-        runner.expectTrue(solver.check() != .sat,"Equal inputs cannot have strictly ordered results")
+        runner.expectEqual(solver.check(),.unsat)
     }
 }
 
