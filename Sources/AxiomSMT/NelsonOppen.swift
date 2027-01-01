@@ -385,6 +385,47 @@ public final class NelsonOppenEngine: @unchecked Sendable {
         var hasOrdering = false
         var hasInterpretedEquality = false
         var constants = Set<Expr>()
+        // Normalize only exact unit-coefficient expressions value + offset.
+        // Unsupported sums (two atoms, subtraction of an atom, products)
+        // contribute no edge. All offsets are exact rationals.
+        typealias OffsetTerm = (atom: Expr?, offset: Rational)
+        func offsetTerm(_ expr: Expr) -> OffsetTerm? {
+            guard expr.sort.isInteger || expr.sort.isReal else { return nil }
+            switch expr {
+            case let .intConst(value): return (nil, Rational(value))
+            case let .realConst(value): return (nil, value)
+            case .variable, .apply, .select: return (expr, .zero)
+            case let .add(terms):
+                var atom: Expr?
+                var offset = Rational.zero
+                for term in terms {
+                    guard term.sort == expr.sort, let part = offsetTerm(term) else { return nil }
+                    if let next = part.atom {
+                        guard atom == nil else { return nil }
+                        atom = next
+                    }
+                    offset = offset + part.offset
+                }
+                return (atom, offset)
+            case let .sub(lhs, rhs):
+                guard lhs.sort == expr.sort, rhs.sort == expr.sort,
+                      let a = offsetTerm(lhs), let b = offsetTerm(rhs), b.atom == nil else { return nil }
+                return (a.atom, a.offset - b.offset)
+            case let .neg(child):
+                guard child.sort == expr.sort, let part = offsetTerm(child), part.atom == nil else { return nil }
+                return (nil, Rational.zero - part.offset)
+            default: return nil
+            }
+        }
+        var offsets: [Expr: [(Expr, Rational)]] = [:]
+        func addOffsetEquality(_ lhs: Expr, _ rhs: Expr) {
+            guard lhs.sort == rhs.sort, let l = offsetTerm(lhs), let r = offsetTerm(rhs),
+                  let a = l.atom, let b = r.atom else { return }
+            // a + l.offset = b + r.offset implies b = a + (l.offset - r.offset).
+            let delta = l.offset - r.offset
+            offsets[a, default: []].append((b, delta))
+            offsets[b, default: []].append((a, Rational.zero - delta))
+        }
         func collectConstants(_ expr: Expr) {
             switch expr {
             case .intConst, .realConst: constants.insert(expr)
@@ -412,7 +453,7 @@ public final class NelsonOppenEngine: @unchecked Sendable {
         for literal in assertedLiterals {
             collectConstants(literal)
             switch literal {
-            case let .eq(a,b): noteEquality(a,b)
+            case let .eq(a,b): noteEquality(a,b); addOffsetEquality(a,b)
             case let .lt(a,b): add(a,b)
             case let .gt(a,b): add(b,a)
             case .le, .ge: hasOrdering = true
@@ -430,7 +471,7 @@ public final class NelsonOppenEngine: @unchecked Sendable {
         guard hasOrdering || hasInterpretedEquality else { return nil }
         // Bound quadratic reachability exchange; an oversized or unresolved
         // arrangement remains unknown rather than being certified as SAT.
-        guard vertices.count <= 128, constants.count <= 128 else { return .unknown }
+        guard vertices.count <= 128, constants.count <= 128, offsets.count <= 128 else { return .unknown }
         // Distinct exact numeric literals cannot denote one value in the
         // interpreted theory. The EUF relaxation otherwise permits that
         // identification and can incorrectly witness a finite Bool domain.
@@ -459,6 +500,38 @@ public final class NelsonOppenEngine: @unchecked Sendable {
                     }
                 }
                 queue.append(contentsOf: graph[end] ?? [])
+            }
+        }
+        // Each component has an arbitrary origin. Exact path potentials
+        // establish only forced pairwise equalities or disequalities.
+        var potential: [Expr: Rational] = [:]
+        for root in offsets.keys {
+            if potential[root] != nil { continue }
+            potential[root] = .zero
+            var queue = [root]
+            var cursor = 0
+            while cursor < queue.count {
+                let from = queue[cursor]; cursor += 1
+                let origin = potential[from]!
+                for (to, delta) in offsets[from] ?? [] {
+                    let target = origin + delta
+                    if let existing = potential[to] {
+                        if existing != target { return .conflict(explanation: assertedLiterals) }
+                    } else {
+                        potential[to] = target
+                        queue.append(to)
+                    }
+                }
+            }
+            for i in queue.indices {
+                for j in queue.indices where j > i {
+                    let equality = Expr.eq(queue[i], queue[j])
+                    let consequence = potential[queue[i]] == potential[queue[j]] ? equality : Expr.not(equality)
+                    if deducedEqualities.insert(consequence).inserted,
+                       case .conflict = euf.assertLiteral(consequence) {
+                        return .conflict(explanation: assertedLiterals)
+                    }
+                }
             }
         }
         if case .conflict = euf.checkConsistency() {

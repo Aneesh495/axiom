@@ -1942,9 +1942,26 @@ runner.suite("Finite Boolean arithmetic equality arrangements") {
         solver.assert(.eq(.add([values[0],.intConst(1)]),values[1]))
         solver.push()
         solver.assert(.eq(.add([values[1],.intConst(1)]),values[2]))
-        runner.expectTrue(solver.check() != .sat,"Affine chain cannot have three distinct outputs for unary Boolean input")
+        runner.expectEqual(solver.check(),.unsat)
         solver.pop()
         runner.expectTrue(solver.check() != .unsat,"Two outputs are feasible")
+    }
+    runner.test("Exact affine paths imply disequalities, including negative and rational offsets") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("offset-bool-\($0)"),sort:.bool) }
+        let f=args.map { Expr.apply(function:Symbol("offset-f"),arguments:[$0],returnSort:.real) }
+        let half=Expr.realConst(Rational(BigInt(1),BigInt(2)))
+        solver.assert(.eq(.add([f[0],half]),f[1]))
+        solver.push()
+        solver.assert(.eq(.sub(f[2],half),f[1]))
+        runner.expectEqual(solver.check(),.unsat)
+        solver.pop()
+        solver.assert(.eq(.sub(f[1],half),f[2]))
+        runner.expectTrue(solver.check() != .unsat,"A zero net path is not a disequality")
+        solver.reset()
+        solver.assert(.eq(.add([f[0],half]),f[1]))
+        solver.assert(.eq(f[0],f[1]))
+        runner.expectEqual(solver.check(),.unsat)
     }
 }
 
