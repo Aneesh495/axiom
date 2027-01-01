@@ -13,6 +13,61 @@ import AxiomVerify
 public struct RegressionTestSuite {
     public static func run(on runner: TestHarness) {
 
+        runner.suite("Boolean solver truth and model contract") {
+            runner.test("Propositional contradictions and constants cannot return SAT") {
+                let p = Expr.variable(name: Symbol("bool_p"), sort: .bool)
+                let q = Expr.variable(name: Symbol("bool_q"), sort: .bool)
+                let cases: [([Expr], SMTResult)] = [
+                    ([p, .not(p)], .unsat),
+                    ([.not(.boolConst(true))], .unsat),
+                    ([.not(.boolConst(false))], .sat),
+                    ([.or([.boolConst(false), .boolConst(false)])], .unsat),
+                    ([.or([.boolConst(false), p]), .not(p)], .unsat),
+                    ([.not(.or([.boolConst(false)]))], .sat),
+                    ([p, .not(q), .eq(p, q)], .unsat),
+                    ([p, q, .distinct([p, q])], .unsat),
+                    ([.distinct([p, q, .boolConst(true)])], .unsat),
+                ]
+                var actual: [SMTResult] = []
+                for (formulas, _) in cases {
+                    let solver = SMTSolver()
+                    for formula in formulas { _ = solver.assert(formula) }
+                    actual.append(solver.check())
+                }
+                let witness = SMTSolver()
+                _ = witness.assert(.or([p, q]))
+                _ = witness.assert(.not(q))
+                let witnessResult = witness.check()
+                let witnessP = witness.getModel()?.evaluate(p)
+                let witnessQ = witness.getModel()?.evaluate(q)
+                print("Boolean truth results:", actual, "witness:", witnessResult,
+                      String(describing: witnessP), String(describing: witnessQ))
+                runner.expectEqual(actual, cases.map { $0.1 })
+                runner.expectEqual(witnessResult, .sat)
+                runner.expectEqual(witnessP, .boolConst(true))
+                runner.expectEqual(witnessQ, .boolConst(false))
+            }
+
+            runner.test("Boolean model uses real propositional indices across scopes and assumptions") {
+                let p = Expr.variable(name: Symbol("p_witness"), sort: .bool)
+                let q = Expr.variable(name: Symbol("q_witness"), sort: .bool)
+                let solver = SMTSolver()
+                _ = solver.assert(.or([p, q]))
+                _ = solver.assert(.not(q))
+                runner.expectEqual(solver.check(), .sat)
+                runner.expectEqual(solver.getModel()?.evaluate(p), .boolConst(true))
+                runner.expectEqual(solver.getModel()?.evaluate(q), .boolConst(false))
+                solver.push()
+                _ = solver.assert(.not(p))
+                runner.expectEqual(solver.check(), .unsat)
+                runner.expectTrue(solver.getModel() == nil)
+                solver.pop()
+                runner.expectEqual(solver.check(assumptions: [.not(p)]), .unsat)
+                runner.expectEqual(solver.check(), .sat)
+                runner.expectEqual(solver.getModel()?.evaluate(p), .boolConst(true))
+            }
+        }
+
         runner.suite("Rolling numerical sums") {
             runner.test("Ring buffer recovers small finite sums after large values leave") {
                 var singleton = RingBuffer<Double>(capacity: 1)

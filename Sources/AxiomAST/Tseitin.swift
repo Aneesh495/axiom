@@ -80,7 +80,18 @@ public final class TseitinTransformer: @unchecked Sendable {
         case let .boolConst(b):
             let v = getOrCreateVar(for: expr)
             formula.clauses.append([b ? v : -v])
-            return b ? v : -v
+            // The variable represents the constant's value, not its
+            // satisfying literal. Negation must invert this same variable.
+            return v
+
+        case let .eq(lhs, rhs) where lhs.sort == .bool && rhs.sort == .bool:
+            return encode(.iff(lhs, rhs), polarity: polarity)
+
+        case let .distinct(args) where args.allSatisfy({ $0.sort == .bool }):
+            // Bool has exactly two values.
+            if args.count <= 1 { return encode(.boolConst(true), polarity: polarity) }
+            if args.count == 2 { return encode(.xor(args[0], args[1]), polarity: polarity) }
+            return encode(.boolConst(false), polarity: polarity)
 
         case .variable, .eq, .distinct, .apply, .lt, .le, .gt, .ge,
              .bvULt, .bvULe, .bvSLt, .bvSLe:
