@@ -292,7 +292,7 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         if start == end { return [] }
         var visited = Set<Int>([start])
         var queue = [start]
-        var parentEdge = [Int: (prev: Int, reason: Expr)]()
+        var parentEdge = [Int: (prev: Int, premises: [Expr])]()
 
         while !queue.isEmpty {
             let u = queue.removeFirst()
