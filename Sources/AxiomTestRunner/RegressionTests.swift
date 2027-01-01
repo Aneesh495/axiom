@@ -401,6 +401,65 @@ public struct RegressionTestSuite {
             }
         }
 
+
+        runner.suite("Nested array closure and unresolved index arrangements") {
+            runner.test("Known distinct indices propagate through every nested store") {
+                let ind=Sort.uninterpreted(name:Symbol("RowIndex"),arity:0)
+                let val=Sort.uninterpreted(name:Symbol("RowValue"),arity:0)
+                let arr=Sort.array(index:ind,element:val)
+                let a=Expr.variable(name:"row_a",sort:arr)
+                let i=Expr.variable(name:"row_i",sort:ind)
+                let j=Expr.variable(name:"row_j",sort:ind)
+                let k=Expr.variable(name:"row_k",sort:ind)
+                let v=Expr.variable(name:"row_v",sort:val)
+                let w=Expr.variable(name:"row_w",sort:val)
+                let updated=Expr.store(array:.store(array:a,index:i,value:v),index:j,value:w)
+                let left=Expr.select(array:updated,index:k)
+                let right=Expr.select(array:a,index:k)
+                let ax=ArraySolver()
+                for literal in [Expr.not(.eq(i,k)),.not(.eq(j,k)),.not(.eq(left,right))] {
+                    _=ax.assertLiteral(literal)
+                }
+                let actual=ax.checkConsistency()
+                if case .conflict = actual {} else {
+                    runner.expectTrue(false,"Nested ROW2 contradiction returned \(actual)")
+                }
+                let sat=ArraySolver()
+                for literal in [Expr.not(.eq(i,k)),.not(.eq(j,k)),.eq(left,right)] {
+                    _=sat.assertLiteral(literal)
+                }
+                if case .consistent = sat.checkConsistency() {} else {
+                    runner.expectTrue(false,"Exact nested equality positive control should be consistent")
+                }
+            }
+            runner.test("Unresolved index arrangements are not certified by a local branch") {
+                let ind=Sort.uninterpreted(name:Symbol("BranchIndex"),arity:0)
+                let val=Sort.uninterpreted(name:Symbol("BranchValue"),arity:0)
+                let arr=Sort.array(index:ind,element:val)
+                let a=Expr.variable(name:"branch_a",sort:arr)
+                let b=Expr.variable(name:"branch_b",sort:arr)
+                let i=Expr.variable(name:"branch_i",sort:ind)
+                let j=Expr.variable(name:"branch_j",sort:ind)
+                let v=Expr.variable(name:"branch_v",sort:val)
+                let w=Expr.variable(name:"branch_w",sort:val)
+                let sa=Expr.select(array:.store(array:a,index:i,value:v),index:j)
+                let sb=Expr.select(array:.store(array:b,index:i,value:w),index:j)
+                let original=Expr.select(array:a,index:j)
+                let ax=ArraySolver()
+                _=ax.assertLiteral(.eq(sa,v))
+                if case .unknown = ax.checkConsistency() {} else {
+                    runner.expectTrue(false,"An unresolved arrangement cannot certify global consistency")
+                }
+                let contradicted=ArraySolver()
+                // The first disequality forces i=j; the second forces i!=j.
+                _=contradicted.assertLiteral(.not(.eq(sa,original)))
+                _=contradicted.assertLiteral(.not(.eq(sb,w)))
+                if case .conflict = contradicted.checkConsistency() {} else {
+                    runner.expectTrue(false,"Incompatible index arrangements must conflict")
+                }
+            }
+        }
+
         runner.suite("Axiom Kernel TDD Regression & Bug Reproduction Suite") {
 
             // BUG-001: Linear Integer Disequality Refutation Over Unconstrained Tableau
