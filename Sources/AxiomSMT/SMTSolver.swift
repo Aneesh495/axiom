@@ -391,31 +391,18 @@ public final class SMTSolver: @unchecked Sendable {
     }
 
     private func synthesizeTheoryLemma(explanation: [Expr]) -> [Literal] {
+        // A congruence explanation may contain derived equalities rather
+        // than only original propositional atoms. Blocking a strict subset
+        // could discard a satisfiable assignment. Use the complete active
+        // assignment as a conservative, sound theory lemma until all theory
+        // proof edges can be expanded to original premises.
         var lemmaLits: [Literal] = []
-        for exp in explanation {
-            let isNeg: Bool
-            let baseAtom: Expr
-            if case let .not(inner) = exp {
-                isNeg = true
-                baseAtom = inner
-            } else {
-                isNeg = false
-                baseAtom = exp
-            }
-
-            if let propVar = atomToPropVar[baseAtom] {
-                lemmaLits.append(Literal(variable: propVar, isNegated: !isNeg))
-            }
-        }
-
-        if lemmaLits.isEmpty {
-            for (_, propVar) in atomToPropVar {
-                let val = satSolver.trail.value(of: propVar)
-                if val == .true {
-                    lemmaLits.append(Literal(variable: propVar, isNegated: true))
-                } else if val == .false {
-                    lemmaLits.append(Literal(variable: propVar, isNegated: false))
-                }
+        for (_, propVar) in atomToPropVar {
+            let val = satSolver.trail.value(of: propVar)
+            if val == .true {
+                lemmaLits.append(Literal(variable: propVar, isNegated: true))
+            } else if val == .false {
+                lemmaLits.append(Literal(variable: propVar, isNegated: false))
             }
         }
 
