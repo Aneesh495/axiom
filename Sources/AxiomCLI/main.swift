@@ -118,10 +118,8 @@ struct AxiomMain {
             case let .setLogic(logic):
                 _ = logic
 
-            case let .declareConst(name, sort):
-                _ = solver.assert(.variable(name: name, sort: sort))
-
-            case .declareFun, .declareSort, .defineFun, .setOption, .setInfo, .getValue:
+            // Declarations populate the parser's symbol table; they are not constraints.
+            case .declareConst, .declareFun, .declareSort, .defineFun, .setOption, .setInfo, .getValue:
                 break
 
             case let .assert(expr):

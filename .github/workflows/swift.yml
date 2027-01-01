@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v6
       - run: swift build -c release
       - run: swift run -c release --skip-build AxiomTestRunner
+      - run: bash scripts/test_smtlib_cli.sh "$(swift build -c release --show-bin-path)/axiom"
       - run: bash scripts/test_polyhedral_cli.sh "$(swift build -c release --show-bin-path)/axiom-polyhedron"
       - name: Verify deterministic standalone mathematical source archive
         shell: bash
