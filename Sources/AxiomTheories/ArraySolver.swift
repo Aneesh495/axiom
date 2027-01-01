@@ -124,7 +124,10 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
 
         if case .unknown = eufRes { return .unknown }
 
-        // 2. Instantiate Extensionality for asserted array disequalities
+        // 2. Instantiate Extensionality for asserted array disequalities.
+        // A finite sort cannot acquire a new arbitrary domain element.
+        var finitePairs: [[(Expr, Expr)]] = []
+        var unsupportedFinite = false
         for diseq in arrayDisequalities {
             let lhs = diseq.lhs
             let rhs = diseq.rhs
@@ -142,7 +145,30 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
             // Scope snapshots track exactly which witness facts the EUF
             // trail retains. Recollect selects after a pop even when the
             // extensional disequality assertion itself is already present.
-            guard case let .array(indexSort, _) = lhs.sort else { continue }
+            guard case let .array(indexSort, elementSort) = lhs.sort else { continue }
+            if elementSort.isArray { unsupportedFinite = true }
+            let finiteDomain: [Expr]?
+            switch indexSort {
+            case .bool:
+                finiteDomain = [.boolConst(false), .boolConst(true)]
+            case let .bitVec(width) where width >= 1 && width <= 4:
+                finiteDomain = (0..<(1 << width)).map { Expr.bv(width: width, value: UInt64($0)) }
+            case .int, .real, .uninterpreted:
+                finiteDomain = nil
+            default:
+                unsupportedFinite = true
+                continue
+            }
+            if let domain = finiteDomain {
+                let pairs = domain.map { (Expr.select(array: lhs,index: $0),
+                                          Expr.select(array: rhs,index: $0)) }
+                for (left,right) in pairs {
+                    selectTerms.insert(left)
+                    selectTerms.insert(right)
+                }
+                finitePairs.append(pairs)
+                continue
+            }
             let existing = witnesses[diseq.originalExpr]
             let skolemIndex: Expr
             if let existing = existing {
@@ -170,8 +196,41 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
             witnesses[diseq.originalExpr] = skolemIndex
         }
 
-        // 3. Instantiate McCarthy Read-Over-Write (ROW) axioms recursively
-        return solveRowAxioms()
+        // 3. Saturate ROW and finite extensionality together. Only a
+        // proved equality can remove a possible finite witness. If all
+        // domain values agree, extensionality refutes the disequality;
+        // a single remaining value is forced. Otherwise do not claim SAT.
+        for _ in 0..<16 {
+            let row = solveRowAxioms()
+            if case .conflict = row { return row }
+            if case .unknown = row { return .unknown }
+            var changed = false
+            var unresolved = unsupportedFinite
+            for pairs in finitePairs {
+                if pairs.contains(where: { euf.areDisequal(lowerToEUF($0.0),lowerToEUF($0.1)) }) { continue }
+                let remaining = pairs.filter { !euf.areEquivalent(lowerToEUF($0.0),lowerToEUF($0.1)) }
+                if remaining.isEmpty {
+                    isConflicted = true
+                    conflictExplanation = trail.allAssertions
+                    return .conflict(explanation: conflictExplanation)
+                }
+                if remaining.count == 1 {
+                    let pair = remaining[0]
+                    let result = euf.assertLiteral(lowerToEUF(.not(.eq(pair.0,pair.1))))
+                    if case .conflict = result {
+                        isConflicted = true
+                        conflictExplanation = trail.allAssertions
+                        return .conflict(explanation: conflictExplanation)
+                    }
+                    if case .unknown = result { return .unknown }
+                    changed = true
+                } else {
+                    unresolved = true
+                }
+            }
+            if !changed { return unresolved ? .unknown : .consistent }
+        }
+        return .unknown
     }
 
     public func propagateDeductions() -> [TheoryDeduction] {
