@@ -403,6 +403,68 @@ public struct RegressionTestSuite {
 
 
         runner.suite("Nested array closure and unresolved index arrangements") {
+
+            runner.test("Top-level nested array contradictions and scoped assumptions") {
+                let ix=Sort.uninterpreted(name:Symbol("TopRowIndex"),arity:0)
+                let value=Sort.uninterpreted(name:Symbol("TopRowValue"),arity:0)
+                let arr=Sort.array(index:ix,element:value)
+                let a=Expr.variable("top_row_a",arr)
+                let i=Expr.variable("top_row_i",ix)
+                let j=Expr.variable("top_row_j",ix)
+                let k=Expr.variable("top_row_k",ix)
+                let v=Expr.variable("top_row_v",value)
+                let w=Expr.variable("top_row_w",value)
+                let selected=Expr.select(array:.store(array:.store(array:a,index:i,value:v),index:j,value:w),index:k)
+                let original=Expr.select(array:a,index:k)
+                let s=SMTSolver()
+                _=s.assert(.not(.eq(i,k)))
+                _=s.assert(.not(.eq(j,k)))
+                _=s.assert(.eq(selected,original))
+                runner.expectEqual(s.check(),.sat)
+                s.push()
+                _=s.assert(.not(.eq(selected,original)))
+                runner.expectEqual(s.check(),.unsat)
+                s.pop()
+                runner.expectEqual(s.check(),.sat)
+                let q=SMTSolver()
+                _=q.assert(.not(.eq(i,k)))
+                _=q.assert(.not(.eq(j,k)))
+                runner.expectEqual(q.check(assumptions:[.not(.eq(selected,original))]),.unsat,
+                    "Nested ROW contradiction reaches the top-level theory engine")
+                runner.expectEqual(q.check(),.sat)
+                let p=SMTSolver()
+                let flag=Expr.variable("top_row_guard",.bool)
+                _=p.assert(.or([flag,.not(.eq(selected,original))]))
+                _=p.assert(.not(flag))
+                _=p.assert(.not(.eq(i,k)))
+                _=p.assert(.not(.eq(j,k)))
+                runner.expectEqual(p.check(),.unsat,"CDCL(T) must not drop the array relation")
+            }
+            runner.test("Extensional witnesses cannot capture a user variable") {
+                let ix=Sort.uninterpreted(name:Symbol("WitnessIndex"),arity:0)
+                let value=Sort.uninterpreted(name:Symbol("WitnessValue"),arity:0)
+                let arr=Sort.array(index:ix,element:value)
+                let a=Expr.variable("witness_a",arr)
+                let b=Expr.variable("witness_b",arr)
+                let k=Expr.variable("ax_skolem_1",ix)
+                let ax=ArraySolver()
+                _=ax.assertLiteral(.eq(.select(array:a,index:k),.select(array:b,index:k)))
+                _=ax.assertLiteral(.not(.eq(a,b)))
+                runner.expectEqual(ax.checkConsistency(),.consistent,
+                    "Arrays can agree at the user index while differing at another")
+            }
+            runner.test("Purification uses a symbol distinct from the same user spelling") {
+                let p=Purifier()
+                let x=Expr.variable("purification_x",.int)
+                let user=Expr.variable("pur_proxy_1",.int)
+                let alien=Expr.add([x,.intConst(1)])
+                let literal=Expr.eq(.apply(function:Symbol("proxy_f"),arguments:[alien],returnSort:.int),user)
+                let result=p.purify(literal:literal)
+                runner.expectEqual(result.definitions.count,1)
+                if let definition=result.definitions.first,case let .eq(proxy,_) = definition {
+                    runner.expectTrue(proxy != user,"fresh proxy captured a user symbol")
+                } else { runner.expectTrue(false,"missing proxy definition") }
+            }
             runner.test("Known distinct indices propagate through every nested store") {
                 let ind=Sort.uninterpreted(name:Symbol("RowIndex"),arity:0)
                 let val=Sort.uninterpreted(name:Symbol("RowValue"),arity:0)
