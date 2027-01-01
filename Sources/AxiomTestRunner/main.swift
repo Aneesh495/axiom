@@ -1668,6 +1668,52 @@ runner.suite("Scoped extensional witness reuse") {
     }
 }
 
+
+runner.suite("Finite index array extensionality") {
+    runner.test("Complete Boolean and small bit-vector domains cannot hide disequality") {
+        let domains: [(Sort,[Expr])] = [(.bool,[.boolConst(false),.boolConst(true)])] +
+            (1...3).map { width in (.bitVec(width: width),(0..<(1 << width)).map { .bv(width: width,value:UInt64($0)) }) }
+        for (sort,domain) in domains {
+            let ax=ArraySolver()
+            let a=Expr.variable(name:"finite-a",sort:.array(index:sort,element:.int))
+            let b=Expr.variable(name:"finite-b",sort:.array(index:sort,element:.int))
+            _=ax.assertLiteral(.not(.eq(a,b)))
+            for i in domain { _=ax.assertLiteral(.eq(.select(array:a,index:i),.select(array:b,index:i))) }
+            if case .conflict = ax.checkConsistency() {} else {
+                runner.expectTrue(false,"Every finite index is equal: \(sort)")
+            }
+        }
+    }
+    runner.test("Finite domain witnesses are forced only by proved equality") {
+        let ax=ArraySolver()
+        let s=Sort.array(index:.bool,element:.int)
+        let a=Expr.variable(name:"finite-scope-a",sort:s)
+        let b=Expr.variable(name:"finite-scope-b",sort:s)
+        let af=Expr.select(array:a,index:.boolConst(false)), bf=Expr.select(array:b,index:.boolConst(false))
+        let at=Expr.select(array:a,index:.boolConst(true)), bt=Expr.select(array:b,index:.boolConst(true))
+        _=ax.assertLiteral(.not(.eq(a,b)))
+        runner.expectEqual(ax.checkConsistency(),.unknown)
+        runner.expectEqual(ax.extensionalWitnessCount,0)
+        ax.pushScope()
+        _=ax.assertLiteral(.eq(af,bf))
+        runner.expectEqual(ax.checkConsistency(),.consistent)
+        _=ax.assertLiteral(.eq(at,bt))
+        if case .conflict = ax.checkConsistency() {} else { runner.expectTrue(false,"Forced true-index witness must remain") }
+        ax.popScope()
+        runner.expectEqual(ax.checkConsistency(),.unknown)
+        _=ax.assertLiteral(.not(.eq(at,bt)))
+        runner.expectEqual(ax.checkConsistency(),.consistent)
+    }
+    runner.test("Large finite domains are not certified by an unbounded fresh index") {
+        let ax=ArraySolver()
+        let s=Sort.array(index:.bitVec(width:12),element:.int)
+        let a=Expr.variable(name:"large-finite-a",sort:s), b=Expr.variable(name:"large-finite-b",sort:s)
+        _=ax.assertLiteral(.not(.eq(a,b)))
+        runner.expectEqual(ax.checkConsistency(),.unknown)
+        runner.expectEqual(ax.extensionalWitnessCount,0)
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)
