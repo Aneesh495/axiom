@@ -1909,6 +1909,45 @@ runner.suite("Finite Boolean functions across arithmetic theories") {
     }
 }
 
+runner.suite("Finite Boolean arithmetic equality arrangements") {
+    runner.test("Exact rational pins distinguish values, not equivalent spellings") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("rational-bool-\($0)"),sort:.bool) }
+        let values=args.map { Expr.apply(function:Symbol("rational-f"),arguments:[$0],returnSort:.real) }
+        let half=Expr.realConst(Rational(BigInt(1),BigInt(2)))
+        let same=Expr.realConst(Rational(BigInt(2),BigInt(4)))
+        solver.assert(.eq(values[0],half))
+        solver.push()
+        solver.assert(.eq(values[1],same))
+        solver.assert(.eq(values[2],.realConst(Rational(3))))
+        runner.expectTrue(solver.check() != .unsat,"Equivalent rational literals do not demand distinct inputs")
+        solver.pop()
+        solver.assert(.eq(values[1],.realConst(Rational(1))))
+        solver.assert(.eq(values[2],.realConst(Rational(3))))
+        runner.expectEqual(solver.check(),.unsat)
+    }
+    runner.test("Distinct pinned integer values cannot be unary Boolean outputs") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("pinned-bool-\($0)"),sort:.bool) }
+        let values=args.map { Expr.apply(function:Symbol("pinned-f"),arguments:[$0],returnSort:.int) }
+        for i in 0..<3 {
+            solver.assert(.eq(values[i],.intConst(BigInt(Int64(i)))))
+        }
+        runner.expectEqual(solver.check(),.unsat)
+    }
+    runner.test("Affine differences imply distinct results across a finite input domain") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("affine-bool-\($0)"),sort:.bool) }
+        let values=args.map { Expr.apply(function:Symbol("affine-f"),arguments:[$0],returnSort:.int) }
+        solver.assert(.eq(.add([values[0],.intConst(1)]),values[1]))
+        solver.push()
+        solver.assert(.eq(.add([values[1],.intConst(1)]),values[2]))
+        runner.expectTrue(solver.check() != .sat,"Affine chain cannot have three distinct outputs for unary Boolean input")
+        solver.pop()
+        runner.expectTrue(solver.check() != .unsat,"Two outputs are feasible")
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)

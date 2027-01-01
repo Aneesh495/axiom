@@ -383,6 +383,26 @@ public final class NelsonOppenEngine: @unchecked Sendable {
         var graph: [Expr: Set<Expr>] = [:]
         var vertices = Set<Expr>()
         var hasOrdering = false
+        var hasInterpretedEquality = false
+        var constants = Set<Expr>()
+        func collectConstants(_ expr: Expr) {
+            switch expr {
+            case .intConst, .realConst: constants.insert(expr)
+            default: break
+            }
+            for child in expr.subterms { collectConstants(child) }
+        }
+        func hasInterpretedTerm(_ expr: Expr) -> Bool {
+            switch expr {
+            case .intConst, .realConst, .add, .sub, .mul, .div, .mod, .neg: return true
+            default: return expr.subterms.contains(where: hasInterpretedTerm)
+            }
+        }
+        func noteEquality(_ a: Expr, _ b: Expr) {
+            if a.sort.isInteger || a.sort.isReal {
+                hasInterpretedEquality = hasInterpretedEquality || hasInterpretedTerm(a) || hasInterpretedTerm(b)
+            }
+        }
         func add(_ lhs: Expr, _ rhs: Expr) {
             hasOrdering = true
             guard lhs.sort == rhs.sort, lhs.sort.isInteger || lhs.sort.isReal else { return }
@@ -390,7 +410,9 @@ public final class NelsonOppenEngine: @unchecked Sendable {
             graph[lhs, default: []].insert(rhs)
         }
         for literal in assertedLiterals {
+            collectConstants(literal)
             switch literal {
+            case let .eq(a,b): noteEquality(a,b)
             case let .lt(a,b): add(a,b)
             case let .gt(a,b): add(b,a)
             case .le, .ge: hasOrdering = true
@@ -399,15 +421,29 @@ public final class NelsonOppenEngine: @unchecked Sendable {
                 case let .le(a,b): add(b,a)
                 case let .ge(a,b): add(a,b)
                 case .lt, .gt: hasOrdering = true
+                case let .eq(a,b): noteEquality(a,b)
                 default: break
                 }
             default: break
             }
         }
-        guard hasOrdering else { return nil }
+        guard hasOrdering || hasInterpretedEquality else { return nil }
         // Bound quadratic reachability exchange; an oversized or unresolved
         // arrangement remains unknown rather than being certified as SAT.
-        guard vertices.count <= 128 else { return .unknown }
+        guard vertices.count <= 128, constants.count <= 128 else { return .unknown }
+        // Distinct exact numeric literals cannot denote one value in the
+        // interpreted theory. The EUF relaxation otherwise permits that
+        // identification and can incorrectly witness a finite Bool domain.
+        let numbers = Array(constants)
+        for i in numbers.indices {
+            for j in numbers.indices where j > i && numbers[i].sort == numbers[j].sort {
+                let disequality = Expr.not(.eq(numbers[i],numbers[j]))
+                if deducedEqualities.insert(disequality).inserted,
+                   case .conflict = euf.assertLiteral(disequality) {
+                    return .conflict(explanation: assertedLiterals)
+                }
+            }
+        }
         for start in vertices {
             var visited = Set<Expr>()
             var queue = Array(graph[start] ?? [])
