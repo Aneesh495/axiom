@@ -147,6 +147,8 @@ public final class SMTSolver: @unchecked Sendable {
 
     public func check(assumptions: [Expr] = []) -> SMTResult {
         cachedModel = nil
+        atomToPropVar.removeAll(keepingCapacity: true)
+        propVarToAtom.removeAll(keepingCapacity: true)
         let allFormulas = flattenConjunctions(assertedFormulas + assumptions)
         guard !allFormulas.isEmpty else {
             lastResult = .sat
@@ -294,14 +296,18 @@ public final class SMTSolver: @unchecked Sendable {
 
     private func isPureTheoryLiteral(_ expr: Expr) -> Bool {
         switch expr {
-        case .eq, .distinct, .le, .lt, .ge, .gt, .bvULt, .bvULe, .bvSLt, .bvSLe, .apply:
+        case let .eq(lhs, rhs):
+            return lhs.sort != .bool || rhs.sort != .bool
+        case let .distinct(args):
+            return !args.allSatisfy { $0.sort == .bool }
+        case .le, .lt, .ge, .gt, .bvULt, .bvULe, .bvSLt, .bvSLe, .apply:
             return true
         case let .not(inner):
+            if case .not = inner { return false }
             return isPureTheoryLiteral(inner)
-        case let .variable(_, sort):
-            return sort == .bool
-        case .boolConst:
-            return true
+        case .variable, .boolConst:
+            // Propositional literals and constants are not EUF constraints.
+            return false
         default:
             return false
         }
@@ -325,6 +331,7 @@ public final class SMTSolver: @unchecked Sendable {
         cachedModel = modelGenerator.generateModel(
             variables: allVars,
             satSolver: satSolver,
+            propositionIndices: atomToPropVar,
             lraSolver: lraSolver,
             liaSolver: liaSolver,
             bvSolver: bvSolver,

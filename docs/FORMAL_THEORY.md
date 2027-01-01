@@ -143,3 +143,8 @@ A formula $\phi$ is partitioned into purified conjunctions $\phi_1 \land \phi_2$
    If $S_i \vDash x \approx y$, broadcast $x \approx y$ to the other solver $S_{3-i}$.
 3. Repeat until a contradiction is reported by either solver, or no new equality can be derived.
 4. Completeness holds because $T_1$ and $T_2$ are convex and stably infinite over their shared sorts.
+
+
+### Boolean abstraction and witness identity
+
+The Tseitin variable for a Boolean constant is assigned the constant's truth by a unit clause; the encoder returns that variable, not the unit's signed satisfying literal. Otherwise negating false would invert an already-negated literal. All propositional literals use the SAT path rather than an uninterpreted-equality shortcut. Boolean equality is biconditional; two Boolean distinct operands are XOR, and three or more cannot be pairwise distinct in a two-element domain. This is a semantic lowering, not a theory atom that may be assigned independently. A Boolean witness uses the exact expression-to-proposition mapping of the current CNF (never a symbol hash), reset for every check including incremental assumptions. Tests exercise contradictions, constants, Boolean equality/distinct, and literal model values across pushes, pops and assumptions. These are propositional correctness controls; they do not establish general combined-theory model completeness.

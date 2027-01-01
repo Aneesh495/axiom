@@ -183,6 +183,7 @@ public final class ModelGenerator: @unchecked Sendable {
     public func generateModel(
         variables: Set<Expr>,
         satSolver: SATSolver?,
+        propositionIndices: [Expr: Int32] = [:],
         lraSolver: LRASolver?,
         liaSolver: LIASolver?,
         bvSolver: BVSolver?,
@@ -195,11 +196,11 @@ public final class ModelGenerator: @unchecked Sendable {
 
             switch sort {
             case .bool:
-                if let sat = satSolver {
-                    let boolVal = sat.modelValue(for: Int32(sym.name.hashValue & 0x7FFFFFFF))
-                    model.boolValues[sym] = boolVal
+                if let sat = satSolver, let index = propositionIndices[v] {
+                    model.boolValues[sym] = sat.modelValue(for: index)
                 } else {
-                    model.boolValues[sym] = true
+                    // No assigned propositional variable: choose a stable default.
+                    model.boolValues[sym] = false
                 }
 
             case .real:
