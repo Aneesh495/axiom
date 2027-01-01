@@ -308,7 +308,31 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
             let result = merge(nodeA: idA, nodeB: idB, reason: literal)
             if case .conflict = result { return result }
 
+        case let .distinct(args):
+            if args.count > 256 { return .unknown }
+            if args.count > 2 && args.allSatisfy({$0.sort == .bool}) {
+                return .conflict(explanation: [literal])
+            }
+            let ids = args.map { intern(term: $0) }
+            for i in ids.indices {
+                for j in ids.indices.dropFirst(i + 1) {
+                    disequalities.append((ids[i], ids[j], literal))
+                    undoTrail.append(UndoStep(kind: .addDisequality))
+                }
+            }
+
         case let .not(inner):
+            if case let .distinct(args) = inner {
+                if args.count <= 1 { return .conflict(explanation: [literal]) }
+                // The raw EUF interface cannot encode an arbitrary
+                // disjunction. SMTSolver lowers it through SAT instead.
+                guard args.count == 2 else { return .unknown }
+                let idA=intern(term:args[0])
+                let idB=intern(term:args[1])
+                let result=merge(nodeA:idA,nodeB:idB,reason:literal)
+                if case .conflict = result { return result }
+                return closeCongruences()
+            }
             if case let .eq(lhs, rhs) = inner {
                 let idA = intern(term: lhs)
                 let idB = intern(term: rhs)
