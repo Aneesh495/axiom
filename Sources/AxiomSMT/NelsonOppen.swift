@@ -309,11 +309,13 @@ public final class NelsonOppenEngine: @unchecked Sendable {
             }
             if case .unknown = res { sawUnknown = true }
         }
+        let finiteArithmetic = finiteBooleanArithmeticCheck()
+        if let finiteArithmetic, case .conflict = finiteArithmetic { return finiteArithmetic }
         if sawUnknown { return .unknown }
 
         updateSharedVariables()
         if sharedVariables.count < 2 {
-            return .consistent
+            return finiteArithmetic ?? .consistent
         }
 
         // Fixed-point equality propagation loop
@@ -362,7 +364,73 @@ public final class NelsonOppenEngine: @unchecked Sendable {
             if sawUnknown { return .unknown }
         }
 
-        return .consistent
+        return finiteArithmetic ?? .consistent
+    }
+
+    // Strict ordering implies disequality, including along transitive paths.
+    // Share these consequences on original terms so a locally consistent
+    // arithmetic assignment cannot hide an impossible finite Boolean domain.
+    // Do not infer equality from a chosen arithmetic witness.
+    private func finiteBooleanArithmeticCheck() -> NelsonOppenResult? {
+        func numericBooleanApplication(_ expr: Expr) -> Bool {
+            if case let .apply(_, args, sort) = expr,
+               (sort.isInteger || sort.isReal),
+               args.contains(where: { $0.sort == .bool }) { return true }
+            return expr.subterms.contains(where: numericBooleanApplication)
+        }
+        guard assertedLiterals.contains(where: numericBooleanApplication),
+              let euf = solvers[.euf] else { return nil }
+        var graph: [Expr: Set<Expr>] = [:]
+        var vertices = Set<Expr>()
+        var hasOrdering = false
+        func add(_ lhs: Expr, _ rhs: Expr) {
+            hasOrdering = true
+            guard lhs.sort == rhs.sort, lhs.sort.isInteger || lhs.sort.isReal else { return }
+            vertices.insert(lhs); vertices.insert(rhs)
+            graph[lhs, default: []].insert(rhs)
+        }
+        for literal in assertedLiterals {
+            switch literal {
+            case let .lt(a,b): add(a,b)
+            case let .gt(a,b): add(b,a)
+            case .le, .ge: hasOrdering = true
+            case let .not(inner):
+                switch inner {
+                case let .le(a,b): add(b,a)
+                case let .ge(a,b): add(a,b)
+                case .lt, .gt: hasOrdering = true
+                default: break
+                }
+            default: break
+            }
+        }
+        guard hasOrdering else { return nil }
+        // Bound quadratic reachability exchange; an oversized or unresolved
+        // arrangement remains unknown rather than being certified as SAT.
+        guard vertices.count <= 128 else { return .unknown }
+        for start in vertices {
+            var visited = Set<Expr>()
+            var queue = Array(graph[start] ?? [])
+            var cursor = 0
+            while cursor < queue.count {
+                let end = queue[cursor]; cursor += 1
+                guard visited.insert(end).inserted else { continue }
+                if start == end { return .conflict(explanation: assertedLiterals) }
+                let disequality = Expr.not(.eq(start,end))
+                if deducedEqualities.insert(disequality).inserted {
+                    if case .conflict = euf.assertLiteral(disequality) {
+                        return .conflict(explanation: assertedLiterals)
+                    }
+                }
+                queue.append(contentsOf: graph[end] ?? [])
+            }
+        }
+        if case .conflict = euf.checkConsistency() {
+            return .conflict(explanation: assertedLiterals)
+        }
+        // EUF's bounded local Boolean witness and arithmetic's witness
+        // have not been shown to agree. A joint witness is future work.
+        return .unknown
     }
 
     private func updateSharedVariables() {
