@@ -108,6 +108,59 @@ public struct RegressionTestSuite {
             }
         }
 
+        runner.suite("Distinct equality semantics") {
+            runner.test("Pairwise distinct constraints honor equality, negation and theory search") {
+                let u=Sort.uninterpreted(name: Symbol("DistinctDomain"), arity: 0)
+                let x=Expr.variable("dist_x",u), y=Expr.variable("dist_y",u), z=Expr.variable("dist_z",u)
+                let f=Symbol("dist_f")
+                let fx=Expr.apply(function:f,arguments:[x],returnSort:u)
+                let fy=Expr.apply(function:f,arguments:[y],returnSort:u)
+                let q=Expr.variable("dist_switch",.bool)
+                let a=Expr.variable("dist_a",.int), b=Expr.variable("dist_b",.int)
+                let one=Expr.int(BigInt(1)), two=Expr.int(BigInt(2))
+                let pairs: [Expr]=[.not(.eq(x,y)),.not(.eq(y,z)),.not(.eq(x,z))]
+                let cases: [([Expr],SMTResult)] = [
+                    ([.distinct([x,y]),.eq(x,y)],.unsat),
+                    ([.distinct([x,x])],.unsat),
+                    ([.distinct([x,y,z]),.eq(y,z)],.unsat),
+                    ([.not(.distinct([x,y])),.not(.eq(x,y))],.unsat),
+                    ([.not(.distinct([x,y,z]))]+pairs,.unsat),
+                    ([.not(.distinct([x,y,z])),.eq(x,z)],.sat),
+                    ([.distinct([x,y,z])],.sat),
+                    ([.or([.distinct([x,y]),q]),.eq(x,y),.not(q)],.unsat),
+                    ([.or([.distinct([x,y]),q]),.eq(x,y)],.sat),
+                    ([.distinct([fx,fy]),.eq(x,y)],.unsat),
+                    ([.distinct([one,one])],.unsat),
+                    ([.distinct([a,b]),.eq(a,one),.eq(b,one)],.unsat),
+                    ([.distinct([a,b]),.eq(a,one),.eq(b,two)],.sat),
+                    ([.not(.distinct([x]))],.unsat),
+                ]
+                let actual=cases.map { formulas,_ in
+                    let solver=SMTSolver()
+                    for formula in formulas { _=solver.assert(formula) }
+                    return solver.check()
+                }
+                let solver=SMTSolver()
+                _=solver.assert(.eq(x,y))
+                solver.push()
+                _=solver.assert(.distinct([x,y]))
+                let inside=solver.check()
+                solver.pop()
+                let outside=solver.check()
+                let assumed=solver.check(assumptions:[.distinct([x,y])])
+                let recovered=solver.check()
+                let euf=EUFSolver()
+                _=euf.assertLiteral(.eq(x,y))
+                let raw=euf.assertLiteral(.distinct([x,y]))
+                let directConflict: Bool
+                if case .conflict=raw { directConflict=true } else { directConflict=false }
+                print("Distinct results:",actual,"scope:",inside,outside,assumed,recovered,"EUF:",directConflict)
+                runner.expectEqual(actual,cases.map{$0.1})
+                runner.expectEqual([inside,outside,assumed,recovered],[.unsat,.sat,.unsat,.sat])
+                runner.expectTrue(directConflict)
+            }
+        }
+
         runner.suite("Rolling numerical sums") {
             runner.test("Ring buffer recovers small finite sums after large values leave") {
                 var singleton = RingBuffer<Double>(capacity: 1)
