@@ -401,6 +401,39 @@ public struct RegressionTestSuite {
             }
         }
 
+
+        runner.suite("Nested array closure and unresolved index arrangements") {
+            runner.test("Known distinct indices propagate through every nested store") {
+                let ind=Sort.uninterpreted(name:Symbol("RowIndex"),arity:0)
+                let val=Sort.uninterpreted(name:Symbol("RowValue"),arity:0)
+                let arr=Sort.array(index:ind,element:val)
+                let a=Expr.variable(name:"row_a",sort:arr)
+                let i=Expr.variable(name:"row_i",sort:ind)
+                let j=Expr.variable(name:"row_j",sort:ind)
+                let k=Expr.variable(name:"row_k",sort:ind)
+                let v=Expr.variable(name:"row_v",sort:val)
+                let w=Expr.variable(name:"row_w",sort:val)
+                let updated=Expr.store(array:.store(array:a,index:i,value:v),index:j,value:w)
+                let left=Expr.select(array:updated,index:k)
+                let right=Expr.select(array:a,index:k)
+                let ax=ArraySolver()
+                for literal in [Expr.not(.eq(i,k)),.not(.eq(j,k)),.not(.eq(left,right))] {
+                    _=ax.assertLiteral(literal)
+                }
+                let actual=ax.checkConsistency()
+                if case .conflict = actual {} else {
+                    runner.expectTrue(false,"Nested ROW2 contradiction returned \(actual)")
+                }
+                let sat=ArraySolver()
+                for literal in [Expr.not(.eq(i,k)),.not(.eq(j,k)),.eq(left,right)] {
+                    _=sat.assertLiteral(literal)
+                }
+                if case .consistent = sat.checkConsistency() {} else {
+                    runner.expectTrue(false,"Exact nested equality positive control should be consistent")
+                }
+            }
+        }
+
         runner.suite("Axiom Kernel TDD Regression & Bug Reproduction Suite") {
 
             // BUG-001: Linear Integer Disequality Refutation Over Unconstrained Tableau
