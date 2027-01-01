@@ -1909,6 +1909,29 @@ runner.suite("Finite Boolean functions across arithmetic theories") {
     }
 }
 
+runner.suite("Finite Boolean arithmetic equality arrangements") {
+    runner.test("Distinct pinned integer values cannot be unary Boolean outputs") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("pinned-bool-\($0)"),sort:.bool) }
+        let values=args.map { Expr.apply(function:Symbol("pinned-f"),arguments:[$0],returnSort:.int) }
+        for i in 0..<3 {
+            solver.assert(.eq(values[i],.intConst(BigInt(Int64(i)))))
+        }
+        runner.expectTrue(solver.check() != .sat,"Distinct integer constants cannot be pinned to three unary Boolean outputs")
+    }
+    runner.test("Affine differences imply distinct results across a finite input domain") {
+        let solver=SMTSolver()
+        let args=(0..<3).map { Expr.variable(name:Symbol("affine-bool-\($0)"),sort:.bool) }
+        let values=args.map { Expr.apply(function:Symbol("affine-f"),arguments:[$0],returnSort:.int) }
+        solver.assert(.eq(.add([values[0],.intConst(1)]),values[1]))
+        solver.push()
+        solver.assert(.eq(.add([values[1],.intConst(1)]),values[2]))
+        runner.expectTrue(solver.check() != .sat,"Affine chain cannot have three distinct outputs for unary Boolean input")
+        solver.pop()
+        runner.expectTrue(solver.check() != .unsat,"Two outputs are feasible")
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)
