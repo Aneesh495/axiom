@@ -403,6 +403,29 @@ public struct RegressionTestSuite {
 
 
         runner.suite("Nested array closure and unresolved index arrangements") {
+
+            runner.test("Generated term identity does not capture user names") {
+                let ix=Sort.uninterpreted(name:Symbol("WitnessIndex"),arity:0)
+                let value=Sort.uninterpreted(name:Symbol("WitnessValue"),arity:0)
+                let arr=Sort.array(index:ix,element:value)
+                let a=Expr.variable("witness_a",arr)
+                let b=Expr.variable("witness_b",arr)
+                let k=Expr.variable("ax_skolem_1",ix)
+                let ax=ArraySolver()
+                _=ax.assertLiteral(.eq(.select(array:a,index:k),.select(array:b,index:k)))
+                _=ax.assertLiteral(.not(.eq(a,b)))
+                let witness=ax.checkConsistency()
+                let purifier=Purifier()
+                let user=Expr.variable("pur_proxy_1",.int)
+                let alien=Expr.add([Expr.variable("purification_x",.int),.intConst(1)])
+                let literal=Expr.eq(.apply(function:Symbol("proxy_f"),arguments:[alien],returnSort:.int),user)
+                let result=purifier.purify(literal:literal)
+                let captured:Bool
+                if let definition=result.definitions.first,case let .eq(proxy,_) = definition {captured=proxy==user}
+                else {captured=true}
+                print("Generated symbol controls: witness=\(witness), captured=\(captured)")
+                runner.expectTrue(witness == .consistent && !captured)
+            }
             runner.test("Known distinct indices propagate through every nested store") {
                 let ind=Sort.uninterpreted(name:Symbol("RowIndex"),arity:0)
                 let val=Sort.uninterpreted(name:Symbol("RowValue"),arity:0)
