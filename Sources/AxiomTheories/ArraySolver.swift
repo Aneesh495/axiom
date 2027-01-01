@@ -102,6 +102,7 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
             return res
         }
 
+        if case .unknown = res { return .unknown }
         return .consistent
     }
 
@@ -117,6 +118,8 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
             conflictExplanation = trail.allAssertions
             return eufRes
         }
+
+        if case .unknown = eufRes { return .unknown }
 
         // 2. Instantiate Extensionality for asserted array disequalities
         for diseq in arrayDisequalities {
@@ -176,110 +179,98 @@ public final class ArraySolver: TheorySolver, @unchecked Sendable {
     // MARK: - McCarthy ROW Axiom Solver
 
     private func solveRowAxioms() -> TheoryResult {
-        // Collect all active (store, select) pairs
-        var pendingStores: [(storeExpr: Expr, array: Expr, index: Expr, value: Expr)] = []
-        for s in storeTerms {
-            if case let .store(array, index, value) = s {
-                pendingStores.append((storeExpr: s, array: array, index: index, value: value))
+        // ROW2 introduces a new select on the previous array. Equalities
+        // derived by one rule can also enable another rule. Revisit the
+        // finite observed closure rather than treating a single pass as SAT.
+        var derived: Set<Expr> = []
+        var budget = 100_000
+
+        func assertFact(_ fact: Expr) -> TheoryResult {
+            guard derived.insert(fact).inserted else { return .consistent }
+            return euf.assertLiteral(lowerToEUF(fact))
+        }
+        func conflict() -> TheoryResult {
+            isConflicted = true
+            conflictExplanation = trail.allAssertions
+            return .conflict(explanation: conflictExplanation)
+        }
+        func probe(_ relation: Expr, _ row: Expr) -> TheoryResult {
+            euf.pushScope()
+            defer { euf.popScope() }
+            for literal in [relation,row] {
+                let result=euf.assertLiteral(lowerToEUF(literal))
+                if case .conflict = result { return result }
+                if case .unknown = result { return .unknown }
             }
+            return euf.checkConsistency()
         }
 
-        var pendingSelects: [(selectExpr: Expr, array: Expr, index: Expr)] = []
-        for sel in selectTerms {
-            if case let .select(array, index) = sel {
-                pendingSelects.append((selectExpr: sel, array: array, index: index))
-            }
-        }
-
-        // Apply ROW axioms:
-        // For each store(a, i, v) and each select(s, j):
-        for s in pendingStores {
-            for sel in pendingSelects {
-                // Check if the select is on this store term: select(store(a, i, v), j)
-                let eufStore = lowerToEUF(s.storeExpr)
-                let eufSelArray = lowerToEUF(sel.array)
-
-                if euf.areEquivalent(eufStore, eufSelArray) {
-                    let i = s.index
-                    let j = sel.index
-                    let v = s.value
-                    let a = s.array
-
-                    let eufI = lowerToEUF(i)
-                    let eufJ = lowerToEUF(j)
-
-                    // Case 1: i == j in EUF -> ROW1: select(store(a, i, v), j) == v
-                    if euf.areEquivalent(eufI, eufJ) {
-                        let row1Eq = Expr.eq(sel.selectExpr, v)
-                        let res = euf.assertLiteral(lowerToEUF(row1Eq))
-                        if case .conflict = res {
-                            isConflicted = true
-                            conflictExplanation = trail.allAssertions
-                            return res
-                        }
+        for _ in 0..<256 {
+            var changed=false
+            var unresolved: [(eq: Expr, neq: Expr, row1: Expr, row2: Expr, baseSelect: Expr)] = []
+            let stores = Array(storeTerms)
+            let selects = Array(selectTerms)
+            for storeTerm in stores {
+                guard case let .store(array, i, value)=storeTerm else { continue }
+                for selectTerm in selects {
+                    budget-=1
+                    if budget<0 { return .unknown }
+                    guard case let .select(arrayAt, j)=selectTerm,
+                          euf.areEquivalent(lowerToEUF(storeTerm),lowerToEUF(arrayAt)) else { continue }
+                    let eq=Expr.eq(i,j)
+                    let neq=Expr.not(eq)
+                    let base=Expr.select(array:array,index:j)
+                    let row1=Expr.eq(selectTerm,value)
+                    let row2=Expr.eq(selectTerm,base)
+                    let oldCount=derived.count
+                    if euf.areEquivalent(lowerToEUF(i),lowerToEUF(j)) {
+                        let res=assertFact(row1)
+                        if case .conflict = res { return conflict() }
+                        if case .unknown = res { return .unknown }
+                    } else if euf.areDisequal(lowerToEUF(i),lowerToEUF(j)) {
+                        if selectTerms.insert(base).inserted { changed=true }
+                        let res=assertFact(row2)
+                        if case .conflict = res { return conflict() }
+                        if case .unknown = res { return .unknown }
+                    } else {
+                        unresolved.append((eq,neq,row1,row2,base))
                     }
-                    // Case 2: i != j in EUF -> ROW2: select(store(a, i, v), j) == select(a, j)
-                    else if euf.areDisequal(eufI, eufJ) {
-                        let selA = Expr.select(array: a, index: j)
-                        selectTerms.insert(selA)
-                        let row2Eq = Expr.eq(sel.selectExpr, selA)
-                        let res = euf.assertLiteral(lowerToEUF(row2Eq))
-                        if case .conflict = res {
-                            isConflicted = true
-                            conflictExplanation = trail.allAssertions
-                            return res
-                        }
-                    }
-                    // Case 3: neither known -> branch on i == j or i != j
-                    else {
-                        let branchRes = branchOnIndexEquality(i: i, j: j, store: s, select: sel)
-                        if case .conflict = branchRes {
-                            isConflicted = true
-                            conflictExplanation = trail.allAssertions
-                            return branchRes
-                        }
-                    }
+                    if derived.count!=oldCount { changed=true }
                 }
             }
+            let res=euf.checkConsistency()
+            if case .conflict = res { return conflict() }
+            if case .unknown = res { return .unknown }
+            // Do not branch on information that a later ROW consequence
+            // might already determine.
+            if changed { continue }
+            if unresolved.isEmpty { return .consistent }
+
+            var forced=false
+            for choice in unresolved {
+                budget-=1
+                if budget<0 { return .unknown }
+                let same=probe(choice.eq,choice.row1)
+                let different=probe(choice.neq,choice.row2)
+                let sameImpossible: Bool
+                let differentImpossible: Bool
+                if case .conflict = same { sameImpossible=true } else { sameImpossible=false }
+                if case .conflict = different { differentImpossible=true } else { differentImpossible=false }
+                if sameImpossible && differentImpossible { return conflict() }
+                // Only a proved conflict can force the other arrangement.
+                // A locally feasible trial is not a global array model.
+                if sameImpossible || differentImpossible {
+                    let fact=sameImpossible ? choice.neq : choice.eq
+                    let result=assertFact(fact)
+                    if case .conflict = result { return conflict() }
+                    if case .unknown = result { return .unknown }
+                    forced=true
+                    break
+                }
+            }
+            if !forced { return .unknown }
         }
-
-        return euf.checkConsistency()
-    }
-
-    /// Case split on index equality: branch 1 (i == j), branch 2 (i != j)
-    private func branchOnIndexEquality(
-        i: Expr,
-        j: Expr,
-        store: (storeExpr: Expr, array: Expr, index: Expr, value: Expr),
-        select: (selectExpr: Expr, array: Expr, index: Expr)
-    ) -> TheoryResult {
-        // Try branch 1: assume i == j
-        euf.pushScope()
-        let eqLit = Expr.eq(i, j)
-        let row1Eq = Expr.eq(select.selectExpr, store.value)
-        _ = euf.assertLiteral(lowerToEUF(eqLit))
-        _ = euf.assertLiteral(lowerToEUF(row1Eq))
-
-        if case .consistent = euf.checkConsistency() {
-            // Consistent under i == j
-            euf.popScope()
-            // In an ideal DPLL(T) solver, this branch lemma would be sent to SAT.
-            // For theory self-contained solving, we can propagate the conditional equality.
-            return .consistent
-        }
-
-        euf.popScope()
-
-        // Branch 1 refuted, so i != j MUST hold!
-        let neqLit = Expr.not(.eq(i, j))
-        let selA = Expr.select(array: store.array, index: j)
-        selectTerms.insert(selA)
-        let row2Eq = Expr.eq(select.selectExpr, selA)
-
-        _ = euf.assertLiteral(lowerToEUF(neqLit))
-        _ = euf.assertLiteral(lowerToEUF(row2Eq))
-
-        return euf.checkConsistency()
+        return .unknown
     }
 
     // MARK: - EUF Term Lowering

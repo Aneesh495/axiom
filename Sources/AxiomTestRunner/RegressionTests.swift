@@ -432,6 +432,32 @@ public struct RegressionTestSuite {
                     runner.expectTrue(false,"Exact nested equality positive control should be consistent")
                 }
             }
+            runner.test("Unresolved index arrangements are not certified by a local branch") {
+                let ind=Sort.uninterpreted(name:Symbol("BranchIndex"),arity:0)
+                let val=Sort.uninterpreted(name:Symbol("BranchValue"),arity:0)
+                let arr=Sort.array(index:ind,element:val)
+                let a=Expr.variable(name:"branch_a",sort:arr)
+                let b=Expr.variable(name:"branch_b",sort:arr)
+                let i=Expr.variable(name:"branch_i",sort:ind)
+                let j=Expr.variable(name:"branch_j",sort:ind)
+                let v=Expr.variable(name:"branch_v",sort:val)
+                let w=Expr.variable(name:"branch_w",sort:val)
+                let sa=Expr.select(array:.store(array:a,index:i,value:v),index:j)
+                let sb=Expr.select(array:.store(array:b,index:i,value:w),index:j)
+                let original=Expr.select(array:a,index:j)
+                let ax=ArraySolver()
+                _=ax.assertLiteral(.eq(sa,v))
+                if case .unknown = ax.checkConsistency() {} else {
+                    runner.expectTrue(false,"An unresolved arrangement cannot certify global consistency")
+                }
+                let contradicted=ArraySolver()
+                // The first disequality forces i=j; the second forces i!=j.
+                _=contradicted.assertLiteral(.not(.eq(sa,original)))
+                _=contradicted.assertLiteral(.not(.eq(sb,w)))
+                if case .conflict = contradicted.checkConsistency() {} else {
+                    runner.expectTrue(false,"Incompatible index arrangements must conflict")
+                }
+            }
         }
 
         runner.suite("Axiom Kernel TDD Regression & Bug Reproduction Suite") {
