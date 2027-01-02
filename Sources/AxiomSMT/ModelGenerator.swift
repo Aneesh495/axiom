@@ -56,18 +56,86 @@ public struct SMTModel: CustomStringConvertible, Sendable {
             return .boolConst(!b)
 
         case let .and(children):
+            var unknown = false
             for c in children {
-                guard let v = evaluate(c), case let .boolConst(b) = v else { return nil }
+                guard let v = evaluate(c), case let .boolConst(b) = v else {
+                    unknown = true
+                    continue
+                }
                 if !b { return .boolConst(false) }
             }
-            return .boolConst(true)
+            return unknown ? nil : .boolConst(true)
 
         case let .or(children):
+            var unknown = false
             for c in children {
-                guard let v = evaluate(c), case let .boolConst(b) = v else { return nil }
+                guard let v = evaluate(c), case let .boolConst(b) = v else {
+                    unknown = true
+                    continue
+                }
                 if b { return .boolConst(true) }
             }
-            return .boolConst(false)
+            return unknown ? nil : .boolConst(false)
+
+        case let .implies(lhs, rhs):
+            let l = evaluate(lhs)
+            if l == .boolConst(false) { return .boolConst(true) }
+            let r = evaluate(rhs)
+            if r == .boolConst(true) { return .boolConst(true) }
+            guard let l, let r, case let .boolConst(a) = l,
+                  case let .boolConst(b) = r else { return nil }
+            return .boolConst(!a || b)
+
+        case let .xor(lhs, rhs), let .iff(lhs, rhs):
+            guard let l = evaluate(lhs), let r = evaluate(rhs),
+                  case let .boolConst(a) = l, case let .boolConst(b) = r else { return nil }
+            if case .xor = expr { return .boolConst(a != b) }
+            return .boolConst(a == b)
+
+        case let .ite(condition, thenBranch, elseBranch):
+            guard let value = evaluate(condition), case let .boolConst(b) = value else { return nil }
+            return evaluate(b ? thenBranch : elseBranch)
+
+        case let .distinct(args):
+            var seen = Set<Expr>()
+            var unknown = false
+            for arg in args {
+                guard let value = evaluate(arg) else {
+                    unknown = true
+                    continue
+                }
+                if !seen.insert(value).inserted { return .boolConst(false) }
+            }
+            return unknown ? nil : .boolConst(true)
+
+        case let .lt(lhs, rhs), let .le(lhs, rhs), let .gt(lhs, rhs), let .ge(lhs, rhs):
+            guard let l = evaluate(lhs), let r = evaluate(rhs) else { return nil }
+            let less: Bool
+            let equal: Bool
+            switch (l, r) {
+            case let (.intConst(a), .intConst(b)):
+                less = a < b
+                equal = a == b
+            case let (.realConst(a), .realConst(b)):
+                less = a < b
+                equal = a == b
+            default: return nil
+            }
+            switch expr {
+            case .lt: return .boolConst(less)
+            case .le: return .boolConst(less || equal)
+            case .gt: return .boolConst(!less && !equal)
+            case .ge: return .boolConst(!less)
+            default: return nil
+            }
+
+        case let .neg(arg):
+            guard let value = evaluate(arg) else { return nil }
+            switch value {
+            case let .intConst(i): return .intConst(-i)
+            case let .realConst(r): return .realConst(-r)
+            default: return nil
+            }
 
         case let .eq(lhs, rhs):
             guard let l = evaluate(lhs), let r = evaluate(rhs) else { return nil }
