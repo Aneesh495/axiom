@@ -280,14 +280,27 @@ public final class SMTSolver: @unchecked Sendable {
 
     // MARK: - Model and Proof Inspection
 
+    /// Return an actual checked scalar interpretation when implemented.
+    /// A SAT decision in a supported theory need not have a model extractor.
     public func getModel() -> SMTModel? {
-        if lastResult == .sat && !lastCheckContainsArrays {
-            if cachedModel == nil {
-                synthesizeModel()
-            }
-            return cachedModel
+        guard lastResult == .sat, !lastCheckContainsArrays,
+              let model = cachedModel,
+              !lastCheckPremises.contains(where: unsupportedModelTerm),
+              lastCheckPremises.allSatisfy({ model.evaluate($0) == .boolConst(true) }) else {
+            return nil
         }
-        return nil
+        return model
+    }
+
+    private func unsupportedModelTerm(_ expr: Expr) -> Bool {
+        if case .apply = expr { return true }
+        if case let .variable(_, sort) = expr {
+            switch sort {
+            case .bool, .int, .real, .bitVec: break
+            default: return true
+            }
+        }
+        return expr.subterms.contains(where: unsupportedModelTerm)
     }
 
     public func getUnsatCore() -> UnsatCore? {
