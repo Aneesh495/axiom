@@ -28,6 +28,32 @@ public struct RegressionTestSuite {
                 print("Arithmetic witness evaluation:", evaluation)
                 runner.expectEqual(evaluation, Array(repeating: Optional(Expr.true), count: bounds.count))
             }
+            runner.test("SAT model inspection refuses incomplete interpretations and checks bit-vector bounds") {
+                let scope = Sort.uninterpreted(name: Symbol("WitnessSort"), arity: 0)
+                let a = Expr.variable("witness_a", scope)
+                let b = Expr.variable("witness_b", scope)
+                let uf = SMTSolver()
+                _ = uf.assert(.not(.eq(a, b)))
+                let status = uf.check()
+                let incomplete = uf.getModel()
+                let model = SMTModel(bvValues: [Symbol("witness_bv"): BitVector(width: 4, value: 15)])
+                let x = Expr.variable("witness_bv", .bitVec(4))
+                let controls: [(Expr, Expr)] = [
+                    (.bvULt(x, .bv(width: 4, value: 1)), .false),
+                    (.bvULe(x, .bv(width: 4, value: 15)), .true),
+                    (.bvSLt(x, .bv(width: 4, value: 1)), .true),
+                    (.bvSLe(x, .bv(width: 4, value: 15)), .true),
+                    (.bvAnd(x, .bv(width: 4, value: 3)), .bv(width: 4, value: 3)),
+                    (.bvXor(x, .bv(width: 4, value: 3)), .bv(width: 4, value: 12)),
+                    (.bvNot(x), .bv(width: 4, value: 0))
+                ]
+                let actual = controls.map { model.evaluate($0.0) }
+                print("Witness validation:", status, "incomplete model:", incomplete != nil, "BV:", actual)
+                runner.expectEqual(status, .sat)
+                runner.expectTrue(incomplete == nil, "UF decisions must not advertise an empty model")
+                runner.expectEqual(actual, controls.map { Optional($0.1) })
+            }
+
             runner.test("Partial model evaluation respects Boolean decisiveness and selected branches") {
                 let p = Expr.variable("witness_p", .bool)
                 let q = Expr.variable("witness_q", .bool)
