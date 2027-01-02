@@ -65,3 +65,24 @@ Given concurrent threads $T_1$ and $T_2$ operating on shared state:
 1. Each thread has sequential pre/post assertions.
 2. Interference freedom checks verify that no action of $T_2$ invalidates the local invariants of $T_1$, and vice-versa.
 3. Mutual exclusion invariants (e.g. $\neg(\text{crit}_1 \land \text{crit}_2)$) are validated against all reachable inter-thread states.
+
+## Replayed unsatisfiable subsets
+
+The public unsatisfiable-core API uses the original expressions of the last
+check, including its ephemeral assumptions, rather than derived theory
+explanations or flattened internal conjunctions. It independently checks that
+this premise list is UNSAT using a fresh full solver (including propositional
+abstraction). Deletion filtering removes one premise only when the reduced
+list is again proven UNSAT. If a reduction returns SAT, its witness also
+satisfies any later subset: monotonicity preserves that evidence as redundant
+premises are removed. If a reduction returns UNKNOWN, the premise remains and
+minimality is not certified. Thus the returned list is a replayed original
+subset, while `isMinimal` states only a proven single-deletion property; it is
+not a minimum-cardinality proof. The method performs at most n+1 full solver
+checks for n initial premises, and inherits the decision procedure's limits.
+A new check, assertion, pop or reset invalidates the previous proof result.
+
+Native tests replay Boolean compounds and ephemeral assumptions and check the
+UNKNOWN deletion case in the solver's incomplete array fragment. This is the
+programmatic expression-list contract, not an SMT-LIB named-assertion core or
+unsat-assumptions standards compliance claim.

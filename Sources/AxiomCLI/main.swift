@@ -78,7 +78,7 @@ struct AxiomMain {
           -v, --version     Show version and build specifications
           --repl            Start interactive SMT-LIB 2.6 read-eval-print loop
           -m, --model       Output satisfying variable assignments on SAT
-          -u, --unsat-core  Extract minimal unsatisfiable core on UNSAT
+          -u, --unsat-core  Extract replay-checked unsatisfiable subset on UNSAT
           -s, --stats       Display execution timing and solver heuristics
         """)
     }
