@@ -184,19 +184,50 @@ public struct SMTModel: CustomStringConvertible, Sendable {
                 return .intConst(prod)
             }
 
+        case let .bvULt(lhs, rhs), let .bvULe(lhs, rhs),
+             let .bvSLt(lhs, rhs), let .bvSLe(lhs, rhs):
+            guard let l = evaluate(lhs), let r = evaluate(rhs),
+                  case let .bvConst(a) = l, case let .bvConst(b) = r,
+                  a.width == b.width else { return nil }
+            switch expr {
+            case .bvULt: return .boolConst(a.unsignedLessThan(b))
+            case .bvULe: return .boolConst(a == b || a.unsignedLessThan(b))
+            case .bvSLt: return .boolConst(a.signedLessThan(b))
+            case .bvSLe: return .boolConst(a == b || a.signedLessThan(b))
+            default: return nil
+            }
+
+        case let .bvAnd(lhs, rhs), let .bvOr(lhs, rhs), let .bvXor(lhs, rhs):
+            guard let l = evaluate(lhs), let r = evaluate(rhs),
+                  case let .bvConst(a) = l, case let .bvConst(b) = r,
+                  a.width == b.width else { return nil }
+            switch expr {
+            case .bvAnd: return .bvConst(a & b)
+            case .bvOr: return .bvConst(a | b)
+            case .bvXor: return .bvConst(a ^ b)
+            default: return nil
+            }
+
+        case let .bvNot(arg):
+            guard let v = evaluate(arg), case let .bvConst(a) = v else { return nil }
+            return .bvConst(~a)
+
         case let .bvAdd(lhs, rhs):
             guard let l = evaluate(lhs), let r = evaluate(rhs),
-                  case let .bvConst(bv1) = l, case let .bvConst(bv2) = r else { return nil }
+                  case let .bvConst(bv1) = l, case let .bvConst(bv2) = r,
+                  bv1.width == bv2.width else { return nil }
             return .bvConst(bv1 + bv2)
 
         case let .bvSub(lhs, rhs):
             guard let l = evaluate(lhs), let r = evaluate(rhs),
-                  case let .bvConst(bv1) = l, case let .bvConst(bv2) = r else { return nil }
+                  case let .bvConst(bv1) = l, case let .bvConst(bv2) = r,
+                  bv1.width == bv2.width else { return nil }
             return .bvConst(bv1 - bv2)
 
         case let .bvMul(lhs, rhs):
             guard let l = evaluate(lhs), let r = evaluate(rhs),
-                  case let .bvConst(bv1) = l, case let .bvConst(bv2) = r else { return nil }
+                  case let .bvConst(bv1) = l, case let .bvConst(bv2) = r,
+                  bv1.width == bv2.width else { return nil }
             return .bvConst(bv1 * bv2)
 
         case let .select(array, index):
