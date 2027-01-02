@@ -54,6 +54,57 @@ public struct RegressionTestSuite {
                 runner.expectEqual(actual, controls.map { Optional($0.1) })
             }
 
+
+            runner.test("Bit-vector model evaluates total shifts, division and slices") {
+                let model = SMTModel()
+                var incorrect = 0
+                var first: String? = nil
+                func check(_ expression: Expr, _ expected: Expr?) {
+                    let actual = model.evaluate(expression)
+                    if actual != expected {
+                        incorrect += 1
+                        if first == nil { first = "\(expression): \(String(describing: actual)) != \(String(describing: expected))" }
+                    }
+                }
+                for width in 1...5 {
+                    let n = 1 << width, mask = n - 1
+                    func bv(_ value: Int) -> Expr { .bv(width: width, value: UInt64(value & mask)) }
+                    func signed(_ value: Int) -> Int { value >= n/2 ? value-n : value }
+                    for a in 0..<n {
+                        for b in 0..<n {
+                            let x=bv(a), y=bv(b), sa=signed(a), sb=signed(b)
+                            check(.bvShl(x,y), bv(b >= width ? 0 : a << b))
+                            check(.bvLShr(x,y), bv(b >= width ? 0 : a >> b))
+                            check(.bvAShr(x,y), bv(b >= width ? (sa < 0 ? -1 : 0) : sa >> b))
+                            check(.bvUDiv(x,y), bv(b == 0 ? mask : a/b))
+                            check(.bvURem(x,y), bv(b == 0 ? a : a%b))
+                            check(.bvSDiv(x,y), bv(sb == 0 ? (sa < 0 ? 1 : -1) : sa/sb))
+                            check(.bvSRem(x,y), bv(sb == 0 ? sa : sa%sb))
+                            check(.bvConcat(x,y), .bv(width: width*2, value: UInt64(a*n+b)))
+                        }
+                        let x=bv(a)
+                        for lo in 0..<width {
+                            for hi in lo..<width {
+                                let w=hi-lo+1
+                                check(.bvExtract(high:hi,low:lo,body:x),.bv(width:w,value:UInt64((a>>lo)&((1<<w)-1))))
+                            }
+                        }
+                        check(.bvZeroExtend(count:3,body:x),.bv(width:width+3,value:UInt64(a)))
+                        check(.bvSignExtend(count:3,body:x),.bv(width:width+3,value:UInt64(signed(a)&((1<<(width+3))-1))))
+                    }
+                }
+                let huge=Expr.bvConst(BitVector(width:128,words:[0,1]))
+                let negative=Expr.bvConst(BitVector.ones(width:128))
+                check(.bvShl(negative,huge),.bvConst(BitVector.zero(width:128)))
+                check(.bvAShr(negative,huge),negative)
+                check(.bvLShr(negative,huge),.bvConst(BitVector.zero(width:128)))
+                check(.bvExtract(high:5,low:2,body:.bv(width:4,value:3)),nil)
+                check(.bvZeroExtend(count:-1,body:.bv(width:4,value:3)),nil)
+                check(.bvUDiv(.bv(width:3,value:1),.bv(width:4,value:2)),nil)
+                print("Total bit-vector evaluation mismatch count:", incorrect, first ?? "none")
+                runner.expectEqual(incorrect,0)
+            }
+
             runner.test("Partial model evaluation respects Boolean decisiveness and selected branches") {
                 let p = Expr.variable("witness_p", .bool)
                 let q = Expr.variable("witness_q", .bool)
