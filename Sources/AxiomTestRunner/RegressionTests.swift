@@ -14,6 +14,40 @@ public struct RegressionTestSuite {
     public static func run(on runner: TestHarness) {
 
         runner.suite("Boolean solver truth and model contract") {
+            runner.test("Returned arithmetic witnesses evaluate the original comparisons") {
+                let x = Expr.variable("witness_x", .int)
+                let y = Expr.variable("witness_y", .real)
+                let solver = SMTSolver()
+                let bounds: [Expr] = [.eq(x, .intConst(4)), .lt(x, .intConst(5)),
+                    .ge(x, .intConst(4)), .eq(y, .real(3, 2)), .le(y, .real(2)),
+                    .gt(y, .real(1))]
+                for bound in bounds { _ = solver.assert(bound) }
+                runner.expectEqual(solver.check(), .sat)
+                let model = solver.getModel()
+                let evaluation = bounds.map { model?.evaluate($0) }
+                print("Arithmetic witness evaluation:", evaluation)
+                runner.expectEqual(evaluation, Array(repeating: Optional(Expr.true), count: bounds.count))
+            }
+            runner.test("Partial model evaluation respects Boolean decisiveness and selected branches") {
+                let p = Expr.variable("witness_p", .bool)
+                let q = Expr.variable("witness_q", .bool)
+                let model = SMTModel(boolValues: [Symbol("witness_p"): true])
+                let formulas: [(Expr, Expr?)] = [
+                    (.and([q, .false]), .false), (.and([.false, q]), .false),
+                    (.or([q, .true]), .true), (.or([.true, q]), .true),
+                    (.implies(.false, q), .true), (.implies(q, .true), .true),
+                    (.implies(.true, q), nil), (.xor(p, .false), .true),
+                    (.iff(p, .false), .false), (.ite(condition: p, thenBranch: .intConst(7), elseBranch: .neg(.intConst(3))), .intConst(7)),
+                    (.ite(condition: .false, thenBranch: q, elseBranch: .boolConst(false)), .false),
+                    (.distinct([.intConst(2), .intConst(3)]), .true),
+                    (.distinct([q, p, p]), .false), (.distinct([q, p]), nil),
+                    (.neg(.real(3, 2)), .real(-3, 2))
+                ]
+                let got = formulas.map { model.evaluate($0.0) }
+                print("Partial model evaluation:", got)
+                runner.expectEqual(got, formulas.map { $0.1 })
+            }
+
             runner.test("Propositional contradictions and constants cannot return SAT") {
                 let p = Expr.variable(name: Symbol("bool_p"), sort: .bool)
                 let q = Expr.variable(name: Symbol("bool_q"), sort: .bool)
