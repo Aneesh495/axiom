@@ -1965,6 +1965,35 @@ runner.suite("Finite Boolean arithmetic equality arrangements") {
     }
 }
 
+runner.suite("EUF proof forest traversal") {
+    runner.test("Wide proof frontier preserves exact path and scoped justification") {
+        let euf=EUFSolver()
+        let sort=Sort.uninterpreted(name:"proof-frontier",arity:0)
+        let hub=Expr.variable(name:"proof-hub",sort:sort)
+        let hubID=euf.intern(term:hub)
+        let leaves=(0..<2048).map { Expr.variable(name:Symbol("proof-leaf-\($0)"),sort:sort) }
+        for leaf in leaves {
+            runner.expectEqual(euf.assertLiteral(.eq(hub,leaf)),.consistent)
+        }
+        let last=leaves[leaves.count-1]
+        let lastID=euf.intern(term:last)
+        let firstID=euf.intern(term:leaves[0])
+        runner.expectEqual(euf.explainEquivalence(hubID,lastID),[.eq(hub,last)])
+        runner.expectEqual(euf.explainEquivalence(firstID,lastID),
+                           [.eq(hub,last),.eq(hub,leaves[0])])
+        let remote=Expr.variable(name:"proof-remote",sort:sort)
+        let remoteID=euf.intern(term:remote)
+        euf.pushScope()
+        runner.expectEqual(euf.assertLiteral(.eq(last,remote)),.consistent)
+        runner.expectEqual(euf.explainEquivalence(hubID,remoteID),
+                           [.eq(last,remote),.eq(hub,last)])
+        euf.popScope()
+        runner.expectTrue(euf.explainEquivalence(hubID,remoteID).isEmpty,
+                          "Popped proof edges must not survive")
+        runner.expectEqual(euf.explainEquivalence(hubID,lastID),[.eq(hub,last)])
+    }
+}
+
 RationalProductTests.run(on: runner)
 
 RegressionTestSuite.run(on: runner)

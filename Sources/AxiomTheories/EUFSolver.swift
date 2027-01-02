@@ -292,10 +292,14 @@ public final class EUFSolver: TheorySolver, @unchecked Sendable {
         if start == end { return [] }
         var visited = Set<Int>([start])
         var queue = [start]
+        var next = 0
         var parentEdge = [Int: (prev: Int, premises: [Expr])]()
 
-        while !queue.isEmpty {
-            let u = queue.removeFirst()
+        // Keep a monotone cursor; removing the first Array element shifts
+        // the remaining frontier on every dequeue (quadratic for wide trees).
+        while next < queue.count {
+            let u = queue[next]
+            next += 1
             if u == end { break }
             for edge in proofAdj[u] ?? [] {
                 if !visited.contains(edge.target) {
