@@ -230,6 +230,63 @@ public struct SMTModel: CustomStringConvertible, Sendable {
                   bv1.width == bv2.width else { return nil }
             return .bvConst(bv1 * bv2)
 
+
+        case let .bvShl(lhs, rhs), let .bvLShr(lhs, rhs), let .bvAShr(lhs, rhs):
+            guard let l = evaluate(lhs), let r = evaluate(rhs),
+                  case let .bvConst(a) = l, case let .bvConst(b) = r,
+                  a.width == b.width else { return nil }
+            // SMT shifts interpret the whole right operand as unsigned. Do
+            // not narrow a wide operand to Int or wrap an oversized amount.
+            let low = b.words.first ?? 0
+            let amount = b.words.dropFirst().contains(where: { $0 != 0 }) ||
+                low >= UInt64(a.width) ? a.width : Int(low)
+            switch expr {
+            case .bvShl: return .bvConst(a.shiftLeft(by: amount))
+            case .bvLShr: return .bvConst(a.logicalShiftRight(by: amount))
+            case .bvAShr: return .bvConst(a.arithmeticShiftRight(by: amount))
+            default: return nil
+            }
+
+        case let .bvUDiv(lhs, rhs), let .bvURem(lhs, rhs),
+             let .bvSDiv(lhs, rhs), let .bvSRem(lhs, rhs):
+            guard let l = evaluate(lhs), let r = evaluate(rhs),
+                  case let .bvConst(a) = l, case let .bvConst(b) = r,
+                  a.width == b.width else { return nil }
+            // The SMT operations are total even though the underlying
+            // nonzero-divisor arithmetic deliberately has a precondition.
+            if b.isZero {
+                switch expr {
+                case .bvUDiv: return .bvConst(.ones(width: a.width))
+                case .bvSDiv: return .bvConst(a.msb ? BitVector(width: a.width, value: 1) : .ones(width: a.width))
+                case .bvURem, .bvSRem: return .bvConst(a)
+                default: return nil
+                }
+            }
+            switch expr {
+            case .bvUDiv: return .bvConst(a.unsignedDividingBy(b).quotient)
+            case .bvURem: return .bvConst(a.unsignedDividingBy(b).remainder)
+            case .bvSDiv: return .bvConst(a.signedDividingBy(b).quotient)
+            case .bvSRem: return .bvConst(a.signedDividingBy(b).remainder)
+            default: return nil
+            }
+
+        case let .bvConcat(lhs, rhs):
+            guard let l = evaluate(lhs), let r = evaluate(rhs),
+                  case let .bvConst(a) = l, case let .bvConst(b) = r,
+                  a.width <= Int.max - 63 - b.width else { return nil }
+            return .bvConst(BitVector.concat(a,b))
+
+        case let .bvExtract(high, low, body):
+            guard let value = evaluate(body), case let .bvConst(a) = value,
+                  low >= 0, high >= low, high < a.width else { return nil }
+            return .bvConst(a.extract(high: high,low: low))
+
+        case let .bvSignExtend(count, body), let .bvZeroExtend(count, body):
+            guard let value = evaluate(body), case let .bvConst(a) = value,
+                  count >= 0, count <= Int.max - 63 - a.width else { return nil }
+            if case .bvSignExtend = expr { return .bvConst(a.signExtend(by: count)) }
+            return .bvConst(a.zeroExtend(by: count))
+
         case let .select(array, index):
             guard case let .variable(arrName, _) = array,
                   let arrModel = arrayValues[arrName],
