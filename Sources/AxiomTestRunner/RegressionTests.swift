@@ -68,6 +68,77 @@ public struct RegressionTestSuite {
             }
         }
 
+
+        runner.suite("Unsatisfiable core certificate replay") {
+            runner.test("Core contains original Boolean premises and replays in the full solver") {
+                let p = Expr.variable("core_p", .bool)
+                let q = Expr.variable("core_q", .bool)
+                let r = Expr.variable("core_irrelevant", .bool)
+                let compound = Expr.and([.or([p, q]), .not(q)])
+                let premises: [Expr] = [compound, .not(p), r]
+                let solver = SMTSolver()
+                for premise in premises { _ = solver.assert(premise) }
+                runner.expectEqual(solver.check(), .unsat)
+                guard let core = solver.getUnsatCore() else {
+                    runner.expectTrue(false, "Boolean core missing")
+                    return
+                }
+                runner.expectEqual(Set(core.expressions), Set([compound, .not(p)]))
+                runner.expectTrue(core.isMinimal)
+                let replay = SMTSolver()
+                for expr in core.expressions { _ = replay.assert(expr) }
+                runner.expectEqual(replay.check(), .unsat)
+                for index in core.expressions.indices {
+                    let reduced = SMTSolver()
+                    for (i, expr) in core.expressions.enumerated() where i != index { _ = reduced.assert(expr) }
+                    runner.expectEqual(reduced.check(), .sat)
+                }
+            }
+
+            runner.test("Last-check assumption core is replayable and invalidated by later checks") {
+                let p = Expr.variable("assumed_core_p", .bool)
+                let q = Expr.variable("assumed_core_q", .bool)
+                let solver = SMTSolver()
+                _ = solver.assert(.or([p, q]))
+                let assumptions: [Expr] = [.not(p), .not(q)]
+                runner.expectEqual(solver.check(assumptions: assumptions), .unsat)
+                guard let core = solver.getUnsatCore() else {
+                    runner.expectTrue(false, "Assumption core missing")
+                    return
+                }
+                runner.expectEqual(Set(core.expressions), Set([.or([p,q]), .not(p), .not(q)]))
+                runner.expectTrue(core.isMinimal)
+                runner.expectEqual(solver.check(), .sat)
+                runner.expectTrue(solver.getUnsatCore() == nil)
+                let noAssertions = SMTSolver()
+                runner.expectEqual(noAssertions.check(assumptions: [p, .not(p)]), .unsat)
+                runner.expectEqual(Set(noAssertions.getUnsatCore()?.expressions ?? []), Set([p, .not(p)]))
+                noAssertions.reset()
+                runner.expectTrue(noAssertions.getUnsatCore() == nil)
+            }
+
+            runner.test("Core minimality is not certified through an unknown deletion") {
+                let a = Expr.variable("core_array_a", .array(index: .int, element: .int))
+                let b = Expr.variable("core_array_b", .array(index: .int, element: .int))
+                let eq = Expr.eq(a, b)
+                let premises: [Expr] = [eq, .not(eq)]
+                let solver = SMTSolver()
+                for premise in premises { _ = solver.assert(premise) }
+                runner.expectEqual(solver.check(), .unsat)
+                for premise in premises {
+                    let reduced = SMTSolver()
+                    _ = reduced.assert(premise)
+                    runner.expectEqual(reduced.check(), .unknown)
+                }
+                guard let core = solver.getUnsatCore() else {
+                    runner.expectTrue(false, "Core missing despite proven conflict")
+                    return
+                }
+                runner.expectEqual(Set(core.expressions), Set(premises))
+                runner.expectTrue(!core.isMinimal, "Unknown single-deletion checks cannot prove minimality")
+            }
+        }
+
         runner.suite("Ground predicate congruence") {
             runner.test("Boolean predicate assignments respect argument equivalence") {
                 let u = Sort.uninterpreted(name: Symbol("PredicateDomain"), arity: 0)

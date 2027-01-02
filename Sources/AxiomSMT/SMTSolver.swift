@@ -45,6 +45,7 @@ public final class SMTSolver: @unchecked Sendable {
     private var lastResult: SMTResult = .unknown
     private var cachedModel: SMTModel?
     private var lastCheckContainsArrays = false
+    private var lastCheckPremises: [Expr] = []
 
     // Incremental scope checkpoints
     private struct ScopeState {
@@ -100,6 +101,7 @@ public final class SMTSolver: @unchecked Sendable {
         dtc.popScope()
         lastResult = .unknown
         cachedModel = nil
+        lastCheckPremises.removeAll(keepingCapacity: true)
     }
 
     public func reset() {
@@ -114,6 +116,7 @@ public final class SMTSolver: @unchecked Sendable {
         scopeStack.removeAll(keepingCapacity: true)
         lastResult = .unknown
         cachedModel = nil
+        lastCheckPremises.removeAll(keepingCapacity: true)
     }
 
     // MARK: - Assertion
@@ -132,15 +135,12 @@ public final class SMTSolver: @unchecked Sendable {
 
     @discardableResult
     public func assert(_ formula: Expr) -> SMTResult {
-        if case let .and(conjuncts) = formula {
-            for c in conjuncts {
-                _ = self.assert(c)
-            }
-            return .unknown
-        }
+        // Preserve the original assertion as a certificate premise. The
+        // solving loop flattens conjunctions for its internal theory routing.
         assertedFormulas.append(formula)
         lastResult = .unknown
         cachedModel = nil
+        lastCheckPremises.removeAll(keepingCapacity: true)
         return .unknown
     }
 
@@ -150,7 +150,8 @@ public final class SMTSolver: @unchecked Sendable {
         cachedModel = nil
         atomToPropVar.removeAll(keepingCapacity: true)
         propVarToAtom.removeAll(keepingCapacity: true)
-        let allFormulas = flattenConjunctions(assertedFormulas + assumptions)
+        lastCheckPremises = assertedFormulas + assumptions
+        let allFormulas = flattenConjunctions(lastCheckPremises)
         lastCheckContainsArrays = allFormulas.contains(where: containsArrayTerm)
         let incompleteArrayCombination = lastCheckContainsArrays &&
             allFormulas.contains(where: outsideObservedArrayFragment)
@@ -291,7 +292,7 @@ public final class SMTSolver: @unchecked Sendable {
 
     public func getUnsatCore() -> UnsatCore? {
         guard lastResult == .unsat else { return nil }
-        return unsatCoreExtractor.extractUnsatCore(from: assertedFormulas)
+        return unsatCoreExtractor.extractUnsatCore(from: lastCheckPremises)
     }
 
     // MARK: - Helpers

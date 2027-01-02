@@ -21,98 +21,45 @@ public struct UnsatCore: CustomStringConvertible, Sendable {
     }
 }
 
-/// Unsatisfiable Core Extractor implementing assumption-based conflict extraction
-/// and QuickXplain / Deletion Filtering core minimization.
+/// Replays original input premises through the full SMT solver. Theory
+/// explanations are useful internally, but are not necessarily original
+/// assertions and cannot themselves certify a user-facing subset.
 public final class UnsatCoreExtractor: @unchecked Sendable {
     public init() {}
 
-    /// Extract an unsatisfiable core from a set of assertions.
-    /// If minimize is true, runs iterative deletion filtering to guarantee minimality.
     public func extractUnsatCore(from assertions: [Expr], minimize: Bool = true) -> UnsatCore? {
-        // First verify that the full set is indeed unsatisfiable
-        let initialCore = findInitialCore(assertions: assertions)
-        guard let core = initialCore else {
-            return nil
+        // A returned core is always independently replayed as UNSAT by the
+        // same full decision procedure, including Boolean abstraction.
+        guard check(assertions) == .unsat else { return nil }
+        guard minimize else {
+            return UnsatCore(expressions: assertions, isMinimal: assertions.count == 1)
         }
 
-        if !minimize || core.count <= 1 {
-            return UnsatCore(expressions: core, isMinimal: core.count <= 1)
-        }
-
-        // Run deletion filtering to prune redundant constraints
-        let minimalCore = deletionFilter(core: core)
-        return UnsatCore(expressions: minimalCore, isMinimal: true)
-    }
-
-    // MARK: - Initial Core Extraction
-
-    private func findInitialCore(assertions: [Expr]) -> [Expr]? {
-        let engine = makeEngine()
-        var assertedSoFar: [Expr] = []
-
-        for expr in assertions {
-            assertedSoFar.append(expr)
-            let res = engine.assertLiteral(expr)
-            if case let .conflict(explanation) = res {
-                return explanation.isEmpty ? assertedSoFar : explanation
-            }
-        }
-
-        let finalRes = engine.checkConsistency()
-        if case let .conflict(explanation) = finalRes {
-            return explanation.isEmpty ? assertedSoFar : explanation
-        }
-
-        return nil
-    }
-
-    // MARK: - Deletion Filtering Minimization
-
-    /// Minimizes an unsat core by testing whether each assertion is essential.
-    /// A constraint is essential if removing it makes the remainder satisfiable.
-    private func deletionFilter(core: [Expr]) -> [Expr] {
-        var currentCore = core
-
+        var core = assertions
         var i = 0
-        while i < currentCore.count {
-            // Test if currentCore without item at i is still UNSAT
-            var testSubset = currentCore
-            testSubset.remove(at: i)
-
-            if isUnsatisfiable(testSubset) {
-                // candidate is redundant, remove it permanently
-                currentCore = testSubset
-            } else {
-                // candidate is essential, keep it and advance
+        var certifiedMinimal = true
+        while i < core.count {
+            var subset = core
+            subset.remove(at: i)
+            switch check(subset) {
+            case .unsat:
+                core = subset
+            case .sat:
+                // By monotonicity, later removals cannot invalidate this SAT
+                // witness for the corresponding single-deletion subset.
+                i += 1
+            case .unknown:
+                // Retain a sound UNSAT core but do not certify minimality.
+                certifiedMinimal = false
                 i += 1
             }
         }
-
-        return currentCore
+        return UnsatCore(expressions: core, isMinimal: certifiedMinimal)
     }
 
-    private func isUnsatisfiable(_ assertions: [Expr]) -> Bool {
-        let engine = makeEngine()
-        for expr in assertions {
-            let res = engine.assertLiteral(expr)
-            if case .conflict = res {
-                return true
-            }
-        }
-        let res = engine.checkConsistency()
-        if case .conflict = res {
-            return true
-        }
-        return false
-    }
-
-    private func makeEngine() -> NelsonOppenEngine {
-        let engine = NelsonOppenEngine()
-        engine.registerSolver(EUFSolver())
-        engine.registerSolver(LRASolver())
-        engine.registerSolver(LIASolver())
-        engine.registerSolver(BVSolver())
-        engine.registerSolver(ArraySolver())
-        return engine
+    private func check(_ premises: [Expr]) -> SMTResult {
+        let solver = SMTSolver()
+        for premise in premises { _ = solver.assert(premise) }
+        return solver.check()
     }
 }
