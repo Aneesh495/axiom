@@ -37,7 +37,7 @@ public struct RegressionTestSuite {
                 let status = uf.check()
                 let incomplete = uf.getModel()
                 let model = SMTModel(bvValues: [Symbol("witness_bv"): BitVector(width: 4, value: 15)])
-                let x = Expr.variable("witness_bv", .bitVec(4))
+                let x = Expr.variable("witness_bv", .bitVec(width: 4))
                 let controls: [(Expr, Expr)] = [
                     (.bvULt(x, .bv(width: 4, value: 1)), .false),
                     (.bvULe(x, .bv(width: 4, value: 15)), .true),
